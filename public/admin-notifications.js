@@ -1,7 +1,8 @@
-/* Push relay enrollment in the admin Notifications tab. */
+/* Push relay enrollment and Pushover status in the admin Notifications tab. */
 (function () {
   'use strict';
   var endpoint = '/api/admin/notifications/push-relay';
+  var pushoverEndpoint = '/api/admin/notifications/pushover';
   var sequence = 0;
 
   function mount(container) {
@@ -11,8 +12,13 @@
     // The admin's relay pick survives re-renders: a preset origin, 'custom' or ''.
     var choice = '';
     var customOrigin = '';
+    // Read-only Pushover status: undefined while loading, null when it failed.
+    var pushover;
+    // The error last shown, so the Pushover load re-renders without clearing it.
+    var shownMessage;
 
     function render(message) {
+      shownMessage = message;
       var detail = enrollment || {};
       var descriptions = {
         available: 'Enable watched-node alerts on phones through a push relay.',
@@ -89,7 +95,7 @@
       } else if (!enrollment && !busy) {
         html += '<button type="button" class="account-btn account-btn-secondary" id="adminRetryPushRelay">Retry</button>';
       }
-      container.innerHTML = html + '</section>';
+      container.innerHTML = html + '</section>' + pushoverCard();
       if (detail.state === 'available' && !busy) {
         if (!detail.originLocked) {
           container.querySelector('#adminPushRelayChoice').addEventListener('change', function (e) {
@@ -152,6 +158,54 @@
       return html;
     }
 
+    // Pushover is set up in the server configuration and by each user on
+    // their account page; admins only see whether it is on and how much it sends.
+    function pushoverCard() {
+      if (pushover === undefined) return '';
+      var p = pushover || {};
+      var statuses = { configured: 'On', not_configured: 'Not configured', notifications_disabled: 'Notifications disabled' };
+      var descriptions = {
+        configured: p.connect
+          ? 'Users connect Pushover from My account → Notifications and get the same alerts as email.'
+          : 'Users add their Pushover user key in My account → Notifications and get the same alerts as email.',
+        not_configured: 'To offer Pushover, set CORESCOPE_PUSHOVER_TOKEN and add userManagement.notifications.pushover to the server configuration.',
+        notifications_disabled: 'Node notifications are disabled in the server configuration.'
+      };
+      var status = statuses[p.state];
+      var html = '<section class="admin-card admin-notification-card" aria-labelledby="adminPushoverTitle">' +
+        '<header class="admin-notification-heading"><h3 id="adminPushoverTitle">Pushover</h3>' +
+        (status ? '<span class="admin-notification-status' + (p.state === 'configured' ? ' is-connected' : '') + '">' + status + '</span>' : '') +
+        '</header>';
+      if (pushover === null) {
+        html += '<p class="account-msg err" role="alert">Could not load the Pushover status.</p>';
+      } else if (descriptions[p.state]) {
+        html += '<p class="admin-notification-description">' + descriptions[p.state] + '</p>';
+      }
+      if (p.state === 'configured') {
+        var n = function (v) { return Number(v) || 0; };
+        html += '<dl class="admin-notification-details">' +
+          '<div><dt>Users with Pushover on</dt><dd>' + n(p.users) + '</dd></div>' +
+          '<div><dt>Sent in the last 30 days</dt><dd>' + n(p.sent30d) +
+            (p.maxPerMonth ? ' of ' + n(p.maxPerMonth) : '') + '</dd></div>' +
+          '<div><dt>Waiting to send</dt><dd>' + n(p.queued) + '</dd></div>' +
+          '<div><dt>Setup</dt><dd>' + (p.connect ? 'Connect Pushover' : 'User key') + '</dd></div>' +
+          '</dl>';
+      }
+      return html + '</section>';
+    }
+
+    function loadPushover() {
+      CSAuth.request('GET', pushoverEndpoint).then(function (response) {
+        if (mounted !== sequence) return;
+        pushover = response.ok && response.data ? response.data : null;
+        if (!busy) render(shownMessage);
+      }).catch(function () {
+        if (mounted !== sequence) return;
+        pushover = null;
+        if (!busy) render(shownMessage);
+      });
+    }
+
     function request(method, body, previousError) {
       if (busy || mounted !== sequence) return;
       busy = method;
@@ -178,6 +232,7 @@
     }
 
     request('GET');
+    loadPushover();
   }
 
   window.CSAdminNotifications = { mount: mount, unmount: function () { sequence++; } };

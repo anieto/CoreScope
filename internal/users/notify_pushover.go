@@ -243,3 +243,23 @@ func (s *Store) PushoverSentToUserSince(userID int64, since time.Time) (int, err
 		userID, unix(since)).Scan(&n)
 	return n, err
 }
+
+// PushoverSummary is the instance-wide Pushover picture for admins.
+type PushoverSummary struct {
+	Users  int // active users with Pushover on
+	Queued int // unexpired messages waiting to be sent
+	Sent   int // messages sent at or after the given time
+}
+
+// PushoverSummaryFor counts Pushover users, the queue and sends since since.
+// It reads no keys.
+func (s *Store) PushoverSummaryFor(since time.Time) (PushoverSummary, error) {
+	var p PushoverSummary
+	err := s.db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM notification_pushover o
+			JOIN users u ON u.id = o.user_id AND u.status = 'active' WHERE o.enabled = 1),
+		(SELECT COUNT(*) FROM notification_pushover_jobs WHERE expires_at > ?),
+		(SELECT COUNT(*) FROM notification_pushover_sent WHERE sent_at >= ?)`,
+		unix(s.now()), unix(since)).Scan(&p.Users, &p.Queued, &p.Sent)
+	return p, err
+}

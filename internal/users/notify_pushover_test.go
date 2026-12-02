@@ -247,3 +247,39 @@ func TestPushoverSendsCountAndInvalidKeyDisables(t *testing.T) {
 		t.Fatal("deleting the account kept its Pushover key")
 	}
 }
+
+func TestPushoverSummaryCountsActiveUsersQueueAndSends(t *testing.T) {
+	st, clk := newTestStore(t)
+	on := activeUser(t, st, "on@example.org", "On")
+	off := activeUser(t, st, "off@example.org", "Off")
+	gone := activeUser(t, st, "gone@example.org", "Gone")
+	for _, u := range []*User{on, off, gone} {
+		if _, err := st.SetPushoverKey(u.ID, "key"+u.Email); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := st.SetPushoverEnabled(off.ID, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetStatus(gone.ID, StatusDisabled); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ApplyNotifyChanges(nil, nil, NotifyOutbox{PushoverMessages: []PushoverMessage{
+		pushoverMessage(on.ID, "a", clk.Now().Add(time.Hour)),
+		pushoverMessage(on.ID, "b", clk.Now().Add(time.Hour)),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.RecordPushoverSend(on.ID); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.PushoverSummaryFor(clk.Now().Add(-time.Hour))
+	if err != nil || got != (PushoverSummary{Users: 1, Queued: 2, Sent: 1}) {
+		t.Fatalf("summary = %+v, %v", got, err)
+	}
+	clk.Advance(2 * time.Hour)
+	got, err = st.PushoverSummaryFor(clk.Now().Add(-time.Hour))
+	if err != nil || got != (PushoverSummary{Users: 1}) {
+		t.Fatalf("expired jobs and old sends still counted: %+v, %v", got, err)
+	}
+}
