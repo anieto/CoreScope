@@ -184,11 +184,10 @@
       if (p.state === 'configured') {
         var n = function (v) { return Number(v) || 0; };
         html += '<dl class="admin-notification-details">' +
-          '<div><dt>Users with Pushover on</dt><dd>' + n(p.users) + '</dd></div>' +
-          '<div><dt>Sent in the last 30 days</dt><dd>' + n(p.sent30d) +
+          '<div><dt>Users</dt><dd>' + n(p.users) + '</dd></div>' +
+          '<div><dt>Sent (30 days)</dt><dd>' + n(p.sent30d) +
             (p.maxPerMonth ? ' of ' + n(p.maxPerMonth) : '') + '</dd></div>' +
-          '<div><dt>Waiting to send</dt><dd>' + n(p.queued) + '</dd></div>' +
-          '<div><dt>Setup</dt><dd>' + (p.connect ? 'Connect Pushover' : 'User key') + '</dd></div>' +
+          '<div><dt>Waiting</dt><dd>' + n(p.queued) + '</dd></div>' +
           '</dl>';
       }
       return html + '</section>';

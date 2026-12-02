@@ -493,10 +493,10 @@ test('Pushover card: configured status with escaped-safe numbers, no controls', 
   const html = container.innerHTML;
   assert(html.includes('id="adminPushRelayTitle"'), 'the relay card stays: ' + html);
   assert(html.includes('<h3 id="adminPushoverTitle">Pushover</h3><span class="admin-notification-status is-connected">On</span>'), html);
-  assert(html.includes('<dt>Users with Pushover on</dt><dd>3</dd>'), html);
-  assert(html.includes('<dt>Sent in the last 30 days</dt><dd>12 of 7500</dd>'), html);
-  assert(html.includes('<dt>Waiting to send</dt><dd>0</dd>'), 'non-numbers render as 0: ' + html);
-  assert(html.includes('<dd>Connect Pushover</dd>'), html);
+  assert(html.includes('<dt>Users</dt><dd>3</dd>'), html);
+  assert(html.includes('<dt>Sent (30 days)</dt><dd>12 of 7500</dd>'), html);
+  assert(html.includes('<dt>Waiting</dt><dd>0</dd>'), 'non-numbers render as 0: ' + html);
+  assert(!html.includes('Setup'), html);
   assert(!html.includes('<img'), html);
   assert(!/<button[^>]*Pushover/.test(html), 'read-only: ' + html);
 });
@@ -508,7 +508,7 @@ test('Pushover card: not configured names the setting; a failed load says so', a
   await tick();
   assert(container.innerHTML.includes('>Not configured</span>'), container.innerHTML);
   assert(container.innerHTML.includes('CORESCOPE_PUSHOVER_TOKEN'), container.innerHTML);
-  assert(!container.innerHTML.includes('Users with Pushover on'), container.innerHTML);
+  assert(!container.innerHTML.includes('<dt>Users</dt>'), container.innerHTML);
   env = loadNotifications(() => OK({ state: 'available', presets: PRESETS }), {}, () => ({ ok: false, status: 500, data: {} }));
   container = env.dom.mk('c');
   env.ctx.CSAdminNotifications.mount(container);
@@ -528,7 +528,7 @@ test('a relay error survives the Pushover card loading afterwards', async () => 
   release(OK({ state: 'configured', users: 1, queued: 0, sent30d: 0 }));
   await tick();
   assert(container.innerHTML.includes('relay down'), container.innerHTML);
-  assert(container.innerHTML.includes('Users with Pushover on'), container.innerHTML);
+  assert(container.innerHTML.includes('<dt>Users</dt>'), container.innerHTML);
 });
 
 console.log('admin-overview.js');
