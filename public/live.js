@@ -1777,6 +1777,7 @@
       DRT: [29.3709, -100.8959],
       UVA: [28.9500, -100.0500], // between Uvalde, Eagle Pass and Crystal City
       LRD: [27.5306, -99.4803],
+      BPT: [29.9826, -94.0333], // between Beaumont and Port Arthur
     };
 
     // Nearest-centroid classification by the node's own lat/lon (squared-
