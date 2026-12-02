@@ -46,7 +46,12 @@ func TestPushoverAdminStatus(t *testing.T) {
 	if strings.Contains(w.Body.String(), testPushoverKey) || strings.Contains(w.Body.String(), testPushoverToken) {
 		t.Fatal("the admin status exposed a key or the token")
 	}
-	if got := status(t, f, admin); got != (pushoverAdminStatus{State: "configured", Connect: true, Users: 1, Queued: 1, Sent30d: 1, MaxPerMonth: 100}) {
+	got := status(t, f, admin)
+	if got.LastSentAt == nil || *got.LastSentAt != rfc3339(f.clk.Now()) {
+		t.Fatalf("last sent: %v", got.LastSentAt)
+	}
+	got.LastSentAt = nil
+	if got != (pushoverAdminStatus{State: "configured", Connect: true, Users: 1, Queued: 1, Sent30d: 1, MaxPerMonth: 100}) {
 		t.Fatalf("after a send: %+v", got)
 	}
 

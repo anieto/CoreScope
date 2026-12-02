@@ -161,36 +161,52 @@
     // Pushover is set up in the server configuration and by each user on
     // their account page; admins only see whether it is on and how much it sends.
     function pushoverCard() {
-      if (pushover === undefined) return '';
+      // Undefined while loading; with notifications off the push relay card already says so.
+      if (pushover === undefined || (pushover && pushover.state === 'notifications_disabled')) return '';
       var p = pushover || {};
-      var statuses = { configured: 'On', not_configured: 'Not configured', notifications_disabled: 'Notifications disabled' };
-      var descriptions = {
-        configured: p.connect
-          ? 'Users connect Pushover from My account → Notifications and get the same alerts as email.'
-          : 'Users add their Pushover user key in My account → Notifications and get the same alerts as email.',
-        not_configured: 'To offer Pushover, set CORESCOPE_PUSHOVER_TOKEN and add userManagement.notifications.pushover to the server configuration.',
-        notifications_disabled: 'Node notifications are disabled in the server configuration.'
-      };
-      var status = statuses[p.state];
+      var n = function (v) { return Number(v) || 0; };
+      var configured = p.state === 'configured';
+      var max = n(p.maxPerMonth);
+      var capReached = configured && max > 0 && n(p.sent30d) >= max;
+      var nearCap = configured && max > 0 && !capReached && n(p.sent30d) >= max * 0.9;
+      var status = capReached ? 'Cap reached' : nearCap ? 'Near cap' : configured ? 'On' :
+        p.state === 'not_configured' ? 'Not configured' : '';
+      var statusClass = capReached || nearCap ? ' is-paused' : (configured ? ' is-connected' : '');
       var html = '<section class="admin-card admin-notification-card" aria-labelledby="adminPushoverTitle">' +
         '<header class="admin-notification-heading"><h3 id="adminPushoverTitle">Pushover</h3>' +
-        (status ? '<span class="admin-notification-status' + (p.state === 'configured' ? ' is-connected' : '') + '">' + status + '</span>' : '') +
+        (status ? '<span class="admin-notification-status' + statusClass + '">' + status + '</span>' : '') +
         '</header>';
       if (pushover === null) {
         html += '<p class="account-msg err" role="alert">Could not load the Pushover status.</p>';
-      } else if (descriptions[p.state]) {
-        html += '<p class="admin-notification-description">' + descriptions[p.state] + '</p>';
-      }
-      if (p.state === 'configured') {
-        var n = function (v) { return Number(v) || 0; };
+      } else if (p.state === 'not_configured') {
+        html += '<p class="admin-notification-description">To offer Pushover, set <code>CORESCOPE_PUSHOVER_TOKEN</code> and add ' +
+          '<code>userManagement.notifications.pushover</code> to the server configuration. ' +
+          'See Pushover in <code>docs/user-guide/accounts.md</code>.</p>';
+      } else if (configured) {
+        html += '<p class="admin-notification-description">' + (p.connect
+          ? 'Users connect Pushover from My account → Notifications and get the same alerts as email.'
+          : 'Users add their Pushover user key in My account → Notifications and get the same alerts as email.') + '</p>';
+        if (capReached) {
+          html += '<p class="admin-notification-description" role="status">The monthly cap is reached: new messages expire unsent ' +
+            'until older sends leave the 30-day window. Raise <code>maxPerMonth</code> to send more.</p>';
+        } else if (nearCap) {
+          html += '<p class="admin-notification-description" role="status">Over 90% of the monthly cap is used. ' +
+            'At the cap, new messages expire unsent.</p>';
+        }
         html += '<dl class="admin-notification-details">' +
           '<div><dt>Users</dt><dd>' + n(p.users) + '</dd></div>' +
-          '<div><dt>Sent (30 days)</dt><dd>' + n(p.sent30d) +
-            (p.maxPerMonth ? ' of ' + n(p.maxPerMonth) : '') + '</dd></div>' +
+          '<div><dt>Sent (30 days)</dt><dd>' + n(p.sent30d) + (max ? ' of ' + max : '') + '</dd></div>' +
           '<div><dt>Waiting</dt><dd>' + n(p.queued) + '</dd></div>' +
+          '<div><dt>Last sent</dt><dd>' + escapeHtml(lastSent(p.lastSentAt)) + '</dd></div>' +
           '</dl>';
       }
       return html + '</section>';
+    }
+
+    function lastSent(iso) {
+      if (!iso) return 'Not in the last 30 days';
+      var d = new Date(iso);
+      return isNaN(d.getTime()) ? String(iso) : d.toLocaleString();
     }
 
     function loadPushover() {

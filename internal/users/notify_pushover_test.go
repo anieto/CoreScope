@@ -250,6 +250,9 @@ func TestPushoverSendsCountAndInvalidKeyDisables(t *testing.T) {
 
 func TestPushoverSummaryCountsActiveUsersQueueAndSends(t *testing.T) {
 	st, clk := newTestStore(t)
+	if got, err := st.PushoverSummaryFor(clk.Now()); err != nil || got.LastSent != nil {
+		t.Fatalf("empty: %+v, %v", got, err)
+	}
 	on := activeUser(t, st, "on@example.org", "On")
 	off := activeUser(t, st, "off@example.org", "Off")
 	gone := activeUser(t, st, "gone@example.org", "Gone")
@@ -273,13 +276,17 @@ func TestPushoverSummaryCountsActiveUsersQueueAndSends(t *testing.T) {
 	if err := st.RecordPushoverSend(on.ID); err != nil {
 		t.Fatal(err)
 	}
+	sentAt := clk.Now()
 	got, err := st.PushoverSummaryFor(clk.Now().Add(-time.Hour))
-	if err != nil || got != (PushoverSummary{Users: 1, Queued: 2, Sent: 1}) {
+	if err != nil || got.Users != 1 || got.Queued != 2 || got.Sent != 1 || got.LastSent == nil || !got.LastSent.Equal(sentAt) {
 		t.Fatalf("summary = %+v, %v", got, err)
 	}
 	clk.Advance(2 * time.Hour)
 	got, err = st.PushoverSummaryFor(clk.Now().Add(-time.Hour))
-	if err != nil || got != (PushoverSummary{Users: 1}) {
+	if err != nil || got.Users != 1 || got.Queued != 0 || got.Sent != 0 {
 		t.Fatalf("expired jobs and old sends still counted: %+v, %v", got, err)
+	}
+	if got.LastSent == nil || !got.LastSent.Equal(sentAt) {
+		t.Fatalf("the last send is kept with the log, not the window: %v", got.LastSent)
 	}
 }

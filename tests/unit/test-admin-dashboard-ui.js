@@ -484,7 +484,7 @@ test('Pushover card: configured status with escaped-safe numbers, no controls', 
   const calls = [];
   const env = loadNotifications(() => OK({ state: 'connected', relayOrigin: 'https://push.nodescope.app' }), {}, () => {
     calls.push('pushover');
-    return OK({ state: 'configured', connect: true, users: 3, queued: '<img>', sent30d: 12, maxPerMonth: 7500 });
+    return OK({ state: 'configured', connect: true, users: 3, queued: '<img>', sent30d: 12, maxPerMonth: 7500, lastSentAt: '<img src=x>' });
   });
   const container = env.dom.mk('c');
   env.ctx.CSAdminNotifications.mount(container);
@@ -497,6 +497,8 @@ test('Pushover card: configured status with escaped-safe numbers, no controls', 
   assert(html.includes('<dt>Sent (30 days)</dt><dd>12 of 7500</dd>'), html);
   assert(html.includes('<dt>Waiting</dt><dd>0</dd>'), 'non-numbers render as 0: ' + html);
   assert(!html.includes('Setup'), html);
+  assert(html.includes('<dt>Last sent</dt><dd>&lt;img src=x&gt;</dd>'), 'an unparsable time is shown escaped: ' + html);
+  assert(!html.includes('Near cap') && !html.includes('Cap reached'), html);
   assert(!html.includes('<img'), html);
   assert(!/<button[^>]*Pushover/.test(html), 'read-only: ' + html);
 });
@@ -507,7 +509,8 @@ test('Pushover card: not configured names the setting; a failed load says so', a
   env.ctx.CSAdminNotifications.mount(container);
   await tick();
   assert(container.innerHTML.includes('>Not configured</span>'), container.innerHTML);
-  assert(container.innerHTML.includes('CORESCOPE_PUSHOVER_TOKEN'), container.innerHTML);
+  assert(container.innerHTML.includes('<code>CORESCOPE_PUSHOVER_TOKEN</code>'), container.innerHTML);
+  assert(container.innerHTML.includes('docs/user-guide/accounts.md'), container.innerHTML);
   assert(!container.innerHTML.includes('<dt>Users</dt>'), container.innerHTML);
   env = loadNotifications(() => OK({ state: 'available', presets: PRESETS }), {}, () => ({ ok: false, status: 500, data: {} }));
   container = env.dom.mk('c');
@@ -515,6 +518,35 @@ test('Pushover card: not configured names the setting; a failed load says so', a
   await tick();
   assert(container.innerHTML.includes('Could not load the Pushover status.'), container.innerHTML);
   assert(container.innerHTML.includes('id="adminEnablePushRelay"'), 'the relay card still works: ' + container.innerHTML);
+});
+
+test('Pushover card: near and at the monthly cap warn; no sends reads as none in 30 days', async () => {
+  const card = async (data) => {
+    const env = loadNotifications(() => OK({ state: 'connected' }), {}, () => OK(Object.assign({ state: 'configured', users: 1, queued: 0, maxPerMonth: 100 }, data)));
+    const container = env.dom.mk('c');
+    env.ctx.CSAdminNotifications.mount(container);
+    await tick();
+    return container.innerHTML;
+  };
+  let html = await card({ sent30d: 89 });
+  assert(html.includes('is-connected">On</span>'), html);
+  assert(html.includes('<dd>Not in the last 30 days</dd>'), html);
+  html = await card({ sent30d: 90, lastSentAt: '2026-12-01T10:00:00Z' });
+  assert(html.includes('is-paused">Near cap</span>'), html);
+  assert(html.includes('Over 90% of the monthly cap'), html);
+  html = await card({ sent30d: 100 });
+  assert(html.includes('is-paused">Cap reached</span>'), html);
+  assert(html.includes('new messages expire unsent'), html);
+  assert(html.includes('<dd>100 of 100</dd>'), html);
+});
+
+test('Pushover card is hidden when notifications are off (the relay card says so)', async () => {
+  const env = loadNotifications(() => OK({ state: 'notifications_disabled' }), {}, () => OK({ state: 'notifications_disabled' }));
+  const container = env.dom.mk('c');
+  env.ctx.CSAdminNotifications.mount(container);
+  await tick();
+  assert(!container.innerHTML.includes('adminPushoverTitle'), container.innerHTML);
+  assert.strictEqual(container.innerHTML.split('Node notifications are disabled').length, 2, container.innerHTML);
 });
 
 test('a relay error survives the Pushover card loading afterwards', async () => {

@@ -22,6 +22,8 @@ type pushoverAdminStatus struct {
 	Queued      int  `json:"queued"`
 	Sent30d     int  `json:"sent30d"`
 	MaxPerMonth int  `json:"maxPerMonth,omitempty"`
+	// LastSentAt is the newest send the log keeps (about 32 days).
+	LastSentAt *string `json:"lastSentAt,omitempty"`
 }
 
 func (s *Server) handlePushoverAdminStatus(w http.ResponseWriter, _ *http.Request, _ *users.User, _ *users.Session) {
@@ -39,7 +41,8 @@ func (s *Server) handlePushoverAdminStatus(w http.ResponseWriter, _ *http.Reques
 			return
 		}
 		out = pushoverAdminStatus{State: "configured", Connect: ps.subscriptionCode != "",
-			Users: sum.Users, Queued: sum.Queued, Sent30d: sum.Sent, MaxPerMonth: ps.maxPerMonth}
+			Users: sum.Users, Queued: sum.Queued, Sent30d: sum.Sent, MaxPerMonth: ps.maxPerMonth,
+			LastSentAt: rfc3339Ptr(sum.LastSent)}
 	}
 	writeJSON(w, out)
 }
