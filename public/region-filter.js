@@ -306,11 +306,12 @@
   }
 
   /** Region codes from a ?region= hash param ("#/live?region=SJC,SFO"), or
-   *  null when the URL doesn't set one. */
+   *  [] for an explicit region=all reset, or null when the URL does not set one. */
   function regionsFromUrl() {
     if (typeof location === 'undefined' || !location.hash) return null;
     var raw = new URLSearchParams(location.hash.split('?')[1] || '').get('region');
     if (!raw) return null;
+    if (raw.trim().toLowerCase() === 'all') return [];
     var codes = raw.split(',').map(function (c) { return c.trim(); }).filter(Boolean);
     return codes.length > 0 ? codes : null;
   }

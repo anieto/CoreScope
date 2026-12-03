@@ -1910,6 +1910,7 @@
     }
 
     // Region filter (#1045): dropdown of observer IATA regions
+    let regionFilterReady = null;
     (function initLiveRegionFilter() {
       var rfEl = document.getElementById('liveRegionFilter');
       if (!rfEl || !window.RegionFilter) return;
@@ -1921,7 +1922,7 @@
       observerIataMapReady = CSApi.fetch('/api/observers').then(function(r) { return r.json(); }).then(function(data) {
         setObserverIataMap(buildObserverIataMap(data));
       }).catch(function() { /* leave map empty; filter will hide all when active */ });
-      RegionFilter.init(rfEl, { dropdown: true });
+      regionFilterReady = RegionFilter.init(rfEl, { dropdown: true });
       // Prime the coordinate cache immediately, then keep it fresh — same
       // 5-minute cadence as the other slow-moving background recomputers
       // (bridge/coverage/redundancy scores) on the server side.
@@ -2536,21 +2537,23 @@
       localStorage.setItem('live-feed-width', parseInt(feedEl.style.width));
     });
 
-    // Save/restore map view. #1709: URL hash lat/lon/zoom overrides
-    // localStorage. Validated via shared parseViewportHash helper.
+    // Save/restore map view. Explicit URL viewport wins over region framing,
+    // which wins over the remembered view. Wait for region initialization and
+    // coordinates so an
+    // init notification or a slow region-config request cannot override it.
+    // All is null in RegionFilter; it must still call recenterMapToRegion to
+    // fit Texas, even when All was already selected before this visit.
     const urlVp = (typeof parseViewportHash === 'function')
       ? parseViewportHash(location.hash) : null;
-    // MeshTexas: a ?region= link (e.g. from meshtexas.org/communities) is
-    // already selected when the page loads, so the recenter on region change
-    // never fires for it. Frame the region instead of restoring the saved
-    // view, once node coords are in.
     const urlRegion = new URLSearchParams(location.hash.split('?')[1] || '').get('region');
-    if (urlVp) {
-      map.setView([urlVp.lat, urlVp.lon], urlVp.zoom);
-    } else if (urlRegion && window.RegionFilter) {
-      Promise.resolve(allNodeCoordsReady).then(function() {
-        const sel = RegionFilter.getSelected();
-        if (sel) recenterMapToRegion(sel);
+    if (urlVp || (urlRegion && urlRegion.trim() && window.RegionFilter)) {
+      Promise.all([regionFilterReady, allNodeCoordsReady]).then(function() {
+        if (gen !== pageGen || !map) return;
+        if (urlVp) {
+          map.setView([urlVp.lat, urlVp.lon], urlVp.zoom);
+        } else {
+          recenterMapToRegion(RegionFilter.getSelected());
+        }
       });
     } else {
       const savedView = localStorage.getItem('live-map-view');

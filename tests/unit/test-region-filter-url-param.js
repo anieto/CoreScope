@@ -55,6 +55,38 @@ function container() {
 (async () => {
   console.log('RegionFilter applies a ?region= URL param');
 
+  await test('explicit All clears a saved region before initial requests', async () => {
+    for (const value of ['all', 'ALL', '%20All%20']) {
+      const { rf, storage } = buildCtx('#/live?region=' + value, {
+        'meshcore-region-filter': '["SFO"]', 'theme': 'dark',
+        'live-map-view': '{"lat":1,"lng":2,"zoom":10}'
+      });
+      assert.strictEqual(rf.getSelected(), null);
+      assert.strictEqual(rf.regionQueryString(), '');
+      assert.ok(!('meshcore-region-filter' in storage));
+      assert.strictEqual(storage.theme, 'dark');
+      assert.strictEqual(storage['live-map-view'], '{"lat":1,"lng":2,"zoom":10}');
+      await rf.init(container());
+      assert.strictEqual(rf.getSelected(), null);
+    }
+  });
+
+  await test('SPA regional → All → regional links notify and persist the explicit selection', async () => {
+    const { rf, location, storage } = buildCtx('#/live?region=SFO');
+    await rf.init(container());
+    const calls = [];
+    rf.onChange(sel => calls.push(sel && Array.from(sel)));
+    location.hash = '#/live?region=all';
+    const allReady = rf.init(container());
+    assert.strictEqual(rf.getSelected(), null);
+    await allReady;
+    assert.ok(!('meshcore-region-filter' in storage));
+    location.hash = '#/live?region=OAK';
+    await rf.init(container());
+    assert.deepStrictEqual(Array.from(rf.getSelected()), ['OAK']);
+    assert.deepStrictEqual(calls, [null, ['OAK']]);
+  });
+
   await test('URL region overrides the saved selection', async () => {
     const { rf } = buildCtx('#/live?region=SJC', { 'meshcore-region-filter': '["SFO"]' });
     await rf.init(container());
