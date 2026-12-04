@@ -139,12 +139,20 @@ function extractApplyTilesHelper() {
 
 console.log('── #1470 node-detail inset-map tile-provider routing ──');
 
-test('roles.js + providers: getActiveTileProvider returns null in light mode', () => {
+// MeshTexas: light mode resolves the selected light provider through the
+// registry, like dark mode, so node and analytics inset maps get the same
+// keyed / cache-busted URLs as the main map (roles.js; upstream returns null
+// here and falls back to a hardcoded Carto light URL).
+test('roles.js + providers: getActiveTileProvider returns the selected light provider in light mode', () => {
   const ctx = makeSandbox({ theme: 'light', prefersDark: false });
   loadInto(ctx, 'public/map-tile-providers.js');
   loadInto(ctx, 'public/roles.js');
   const p = ctx.window.getActiveTileProvider();
-  assert.strictEqual(p, null, 'expected null in light mode, got ' + JSON.stringify(p));
+  const id = ctx.window.MC_getLightTileProvider();
+  assert.ok(p, 'provider returned in light mode');
+  assert.strictEqual(p, ctx.window.MC_TILE_PROVIDERS[id], 'the selected light provider (' + id + ')');
+  assert.strictEqual(p.type, 'light', 'a light provider — got ' + JSON.stringify(p.type));
+  assert.ok(!p.invertFilter, 'no invert filter in light mode');
 });
 
 test('roles.js + providers: getActiveTileProvider returns selected provider in dark mode', () => {
