@@ -198,6 +198,12 @@ async function run() {
   let pageMod = null;
   ctx.registerPage = (name, mod) => { if (name === 'channels') pageMod = mod; };
 
+  // channels.js reaches the API through CSApi (AGENTS.md: a test that runs a
+  // frontend file must load deployment.js and api-base.js first). The
+  // known-channels catalogue starts expanded on this build, so it fetches
+  // /api/known-channels as soon as the sidebar renders.
+  loadInCtx(ctx, 'public/deployment.js');
+  loadInCtx(ctx, 'public/api-base.js');
   // Load AES + ChannelDecrypt + channels.js
   loadInCtx(ctx, 'public/vendor/aes-ecb.js');
   loadInCtx(ctx, 'public/channel-decrypt.js');
