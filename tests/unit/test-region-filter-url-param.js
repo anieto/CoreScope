@@ -29,9 +29,19 @@ const REGIONS = { SJC: 'San Jose', SFO: 'San Francisco', OAK: 'Oakland' };
 
 function buildCtx(hash, initialStorage) {
   const storage = Object.assign(Object.create(null), initialStorage || {});
+  const urls = [];
+  const location = { hash: hash || '', pathname: '/', search: '' };
   const ctx = {
     window: {},
-    location: { hash: hash || '' },
+    location,
+    history: {
+      state: null,
+      replaceState(_state, _title, url) {
+        urls.push(url);
+        const i = url.indexOf('#');
+        location.hash = i >= 0 ? url.slice(i) : '';
+      },
+    },
     document: { addEventListener() {}, removeEventListener() {} },
     localStorage: {
       getItem: (k) => (k in storage ? storage[k] : null),
@@ -45,11 +55,16 @@ function buildCtx(hash, initialStorage) {
   vm.createContext(ctx);
   loadApiBase(ctx);
   vm.runInContext(fs.readFileSync(REPO_ROOT + '/public/region-filter.js', 'utf8'), ctx);
-  return { rf: ctx.window.RegionFilter, storage, location: ctx.location };
+  return { rf: ctx.window.RegionFilter, storage, location: ctx.location, urls };
 }
 
 function container() {
   return { innerHTML: '', style: {}, querySelector: () => null, contains: () => false };
+}
+
+// A click on a region pill (pill mode: these tests have 3 regions).
+function clickRegion(c, code) {
+  c.onclick({ target: { closest: (sel) => (sel === '[data-region]' ? { dataset: { region: code } } : null) } });
 }
 
 (async () => {
@@ -175,6 +190,59 @@ function container() {
     assert.strictEqual(rf.getSelected(), null);
     assert.strictEqual(rf.regionQueryString(), '');
     assert.ok(!('meshcore-region-filter' in storage));
+  });
+
+  // A visitor's own change rewrites the URL's region param, so a refresh
+  // (or a copied link) keeps what is on screen.
+  await test('picking a region rewrites region=all in the URL', async () => {
+    const { rf, location, urls, storage } = buildCtx('#/live?region=all');
+    const c = container();
+    await rf.init(c);
+    assert.deepStrictEqual(urls, [], 'applying the URL itself does not rewrite it');
+    clickRegion(c, 'SFO');
+    assert.strictEqual(location.hash, '#/live?region=SFO');
+    assert.strictEqual(storage['meshcore-region-filter'], '["SFO"]');
+    assert.strictEqual(urls.length, 1);
+    assert.strictEqual(urls[0], '/#/live?region=SFO');
+  });
+
+  await test('the rewritten URL is what a refresh applies', async () => {
+    const first = buildCtx('#/live?region=all');
+    const c = container();
+    await first.rf.init(c);
+    clickRegion(c, 'OAK');
+    const reload = buildCtx(first.location.hash, first.storage);
+    assert.deepStrictEqual(Array.from(reload.rf.getSelected()), ['OAK']);
+  });
+
+  await test('multiple regions use plain commas; back to All writes region=all', async () => {
+    const { rf, location } = buildCtx('#/live?region=SJC&theme=dark');
+    const c = container();
+    await rf.init(c);
+    clickRegion(c, 'SFO');
+    assert.strictEqual(location.hash, '#/live?region=SJC,SFO&theme=dark');
+    clickRegion(c, '__all__');
+    assert.strictEqual(location.hash, '#/live?region=all&theme=dark');
+  });
+
+  await test('a URL without a region param is never rewritten', async () => {
+    for (const h of ['#/live', '#/live?theme=dark', '']) {
+      const { rf, urls } = buildCtx(h);
+      const c = container();
+      await rf.init(c);
+      clickRegion(c, 'SFO');
+      rf.setSelected([]);
+      assert.deepStrictEqual(urls, [], h);
+    }
+  });
+
+  await test('setSelected rewrites the param too; unchanged selection writes nothing', async () => {
+    const { rf, location, urls } = buildCtx('#/packets?region=SJC');
+    await rf.init(container());
+    rf.setSelected(['SJC']);
+    assert.deepStrictEqual(urls, [], 'same selection, same URL');
+    rf.setSelected([]);
+    assert.strictEqual(location.hash, '#/packets?region=all');
   });
 
   await test('no region param keeps the saved selection', async () => {

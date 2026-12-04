@@ -18,6 +18,30 @@
     return null; // null = all selected
   }
 
+  /** After the visitor changes the selection: when the page's URL carries a
+   *  region= param (a #/live?region=all or ?region=AUS link), rewrite it to
+   *  the new selection ("all" for All Regions) with history.replaceState, so
+   *  a refresh or a copied link keeps what is on screen. No navigation,
+   *  history entry or hashchange. URLs without the param are left alone, and
+   *  applying a ?region= from the URL never rewrites it. */
+  function syncUrlRegion() {
+    if (typeof location === 'undefined' || typeof history === 'undefined' || !history.replaceState) return;
+    var hash = String(location.hash || '');
+    var q = hash.indexOf('?');
+    if (q < 0) return;
+    var params;
+    try { params = new URLSearchParams(hash.slice(q + 1)); } catch (_) { return; }
+    if (!params.has('region')) return;
+    var want = getRegionParam() || 'all';
+    if (params.get('region') === want) return;
+    params.set('region', want);
+    // Region lists read better with plain commas (SJC,SFO); both parse the same.
+    var query = params.toString().replace(/%2C/gi, ',');
+    try {
+      history.replaceState(history.state, '', location.pathname + location.search + hash.slice(0, q) + '?' + query);
+    } catch (_) { /* replaceState unavailable (sandboxed document) */ }
+  }
+
   function saveToStorage() {
     if (!_selected) {
       localStorage.removeItem(LS_KEY);
@@ -135,6 +159,7 @@
     if (!p) return;
     _selected = activePick(picks) === p ? null : new Set(p.codes);
     saveToStorage();
+    syncUrlRegion();
     if (_container) render(_container);
     _listeners.forEach(function (fn) { fn(getSelected()); });
   }
@@ -173,6 +198,7 @@
       if (_selected && _selected.size === codes.length) _selected = null;
     }
     saveToStorage();
+    syncUrlRegion();
     render(container);
     _listeners.forEach(function (fn) { fn(getSelected()); });
   }
@@ -380,6 +406,7 @@
     var changed = !sameSelection(_selected, next);
     _selected = next;
     saveToStorage();
+    syncUrlRegion();
     if (_container) render(_container);
     if (changed) _listeners.forEach(function (fn) { fn(getSelected()); });
   }
