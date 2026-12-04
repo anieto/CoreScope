@@ -448,8 +448,16 @@ if (typeof window !== 'undefined') { window.parseViewportHash = parseViewportHas
 // for in the cross-domain embed scenario. Other pages have chrome assumptions
 // we are not committing to in embed mode (Tufte: ship narrow, expand later
 // only when there is a real ask).
+//
+// /#/live is allowed only in a Live Map embed session (embed-session.js):
+// the page must have been loaded with #/live?embed=1, which is what keeps its
+// settings in memory. A normal tab navigating there stays a normal Live Map.
 function shouldEmbedRoute(basePage, hashSearch) {
-  if (basePage !== 'map' && basePage !== 'channels') return false;
+  if (basePage === 'live') {
+    if (!(typeof window !== 'undefined' && window.CSEmbedSession && window.CSEmbedSession.active)) return false;
+  } else if (basePage !== 'map' && basePage !== 'channels') {
+    return false;
+  }
   if (!hashSearch) return false;
   var params = new URLSearchParams(hashSearch);
   return params.get('embed') === '1';
@@ -749,6 +757,10 @@ const WS_HEARTBEAT = '{"type":"heartbeat"}';
 let wsLastMessageAt = 0;
 let wsWatchdogTimer = null;
 let wsReconnectTimer = null;
+// Set by stopWS(): no further connection is made on this page.
+let wsStopped = false;
+// Last connection state announced as a 'corescope:ws-state' event.
+let wsAnnounced = null;
 
 // --- Brand-logo packet-driven pulse (#1173) ---
 // Replaces the legacy live-dot indicator. Class-toggle only (CSS animations); colors come from
@@ -918,24 +930,55 @@ function checkWSLiveness() {
     wsWatchdogTimer = setTimeout(checkWSLiveness, WS_STALE_MS - silentMs);
     return;
   }
-  Logo.setConnected(false);
+  setWSConnected(false);
   connectWS();
 }
+
+// Shows the connection state (logo) and, when it changes, tells the page
+// with a 'corescope:ws-state' event ({ detail: { connected } }); the Live
+// Map embed relays it to its parent site.
+function setWSConnected(connected) {
+  Logo.setConnected(connected);
+  if (wsAnnounced === connected) return;
+  wsAnnounced = connected;
+  try {
+    window.dispatchEvent(new CustomEvent('corescope:ws-state', { detail: { connected: connected } }));
+  } catch (_) { /* no CustomEvent in some test contexts */ }
+}
+
+// True while the shared WebSocket is open.
+function isWSOpen() {
+  return !!(ws && ws.readyState === 1);
+}
+
+// Closes the shared WebSocket for good: no reconnect, no watchdog. The Live
+// Map embed calls it on pagehide, so a removed iframe lets go of its
+// connection at once instead of when the browser collects the document.
+function stopWS() {
+  wsStopped = true;
+  clearTimeout(wsReconnectTimer);
+  wsReconnectTimer = null;
+  dropWS();
+  setWSConnected(false);
+}
+// live-embed.js reads the state and stops the socket through these.
+if (typeof window !== 'undefined') { window.isWSOpen = isWSOpen; window.stopWS = stopWS; }
 
 function connectWS() {
   clearTimeout(wsReconnectTimer);
   wsReconnectTimer = null;
   dropWS();
+  if (wsStopped) return;
   const sock = new WebSocket(CSApi.wsUrl('/ws'));
   ws = sock;
   // Measured from creation, so a handshake that never completes is caught too.
   wsLastMessageAt = Date.now();
   wsWatchdogTimer = setTimeout(checkWSLiveness, WS_STALE_MS);
-  sock.onopen = () => Logo.setConnected(true);
+  sock.onopen = () => setWSConnected(true);
   sock.onclose = () => {
     clearTimeout(wsWatchdogTimer);
     wsWatchdogTimer = null;
-    Logo.setConnected(false);
+    setWSConnected(false);
     // WS_RECONNECT_MS comes from roles.js and is settable as cacheTTL's
     // sibling `wsReconnectMs`. It used to apply only to the live map's own
     // socket; now that every view shares this one, the operator's setting

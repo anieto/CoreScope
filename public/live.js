@@ -19,6 +19,11 @@
 
   let map, wsHandler, nodesLayer, pathsLayer, animLayer, heatLayer, geoFilterLayer, clickablePathsLayer;
   let _liveAutoTiles = null; // MC_attachAutoTiles handle for the basemap
+  // Live Map embed (#/live?embed=1, live-embed.js): set per init().
+  let embedMode = false;
+  let _embedResizeObserver = null;
+  let _embedRefitTimer = null;
+  let _embedInteracted = false;
   // Bumped by init() and destroy(). Every await in init() (and loadNodes())
   // re-checks it: navigating away mid-await used to resume on a destroyed page
   // and call map.on() on the nulled map, or build a map in the next page's DOM.
@@ -334,6 +339,28 @@
     return renderTimestampHtml(iso);
   }
 
+  // Embed: the parent site sizes the iframe (desktop, phone, rotation), so
+  // keep the region framed on every size change until the visitor moves the
+  // map themselves.
+  function initEmbedRefit(refit) {
+    if (!embedMode || !map || typeof ResizeObserver !== 'function') return;
+    const el = map.getContainer();
+    const markInteracted = function () { _embedInteracted = true; };
+    ['pointerdown', 'wheel', 'touchstart', 'keydown'].forEach(function (t) {
+      el.addEventListener(t, markInteracted, { passive: true });
+    });
+    _embedResizeObserver = new ResizeObserver(function () {
+      clearTimeout(_embedRefitTimer);
+      _embedRefitTimer = setTimeout(function () {
+        _embedRefitTimer = null;
+        if (!map) return;
+        map.invalidateSize({ animate: false, pan: false });
+        if (!_embedInteracted) refit();
+      }, 150);
+    });
+    _embedResizeObserver.observe(el);
+  }
+
   function initResizeHandler() {
     let resizeTimer = null;
     _onResize = function() {
@@ -352,6 +379,7 @@
         // the 1px top border and any visual chrome the --bottom-nav-reserve
         // token doesn't account for; fall back to the token-resolved value.
         const reserve = (() => {
+          if (embedMode) return 0; // no nav in the embed
           const bn = document.querySelector('.bottom-nav');
           if (bn) {
             const cs = getComputedStyle(bn);
@@ -1415,6 +1443,15 @@
         </div>
       </div>`;
 
+    // Live Map embed: app.js has set body.embed only for an embed session.
+    embedMode = !!(window.LiveEmbed && window.LiveEmbed.isActive() && document.body.classList.contains('embed'));
+    _embedInteracted = false;
+    if (embedMode) {
+      const page = app.querySelector('.live-page');
+      page.classList.add('live-page--embed');
+      window.LiveEmbed.start(page);
+    }
+
     // Controls are wired BEFORE any await below -- see wireLiveControls().
     wireLiveControls();
 
@@ -1441,11 +1478,16 @@
     map = L.map('liveMap', {
       zoomControl: false,
       zoomSnap: 0.5, zoomDelta: 0.5, wheelPxPerZoomLevel: 120, // MeshTexas: half-level steps
-      attributionControl: false,
+      // The embed shows the basemap's attribution, and never takes the
+      // wheel or a one-finger drag, so the parent page scrolls past it.
+      attributionControl: embedMode,
+      scrollWheelZoom: !embedMode,
+      dragging: !(embedMode && L.Browser.mobile),
       zoomAnimation: true,
       markerZoomAnimation: true,
       preferCanvas: true
     }).setView(mapCenter, mapZoom);
+    if (embedMode && map.attributionControl) map.attributionControl.setPrefix(false);
 
     // MeshTexas: shade outside the home area; toggled from the Map page.
     {
@@ -1661,8 +1703,9 @@
     AreaFilter.init(document.getElementById('liveAreaFilter'));
     if (_areaChangeHandler) AreaFilter.offChange(_areaChangeHandler);
     _areaChangeHandler = AreaFilter.onChange(function () { loadNodes(); });
-    await loadNodes();
+    const nodesLoaded = await loadNodes();
     if (gen !== pageGen) return;
+    if (embedMode && !nodesLoaded) window.LiveEmbed.fail('data_unavailable');
     // Build the heat layer only when the user wants it. It used to be built
     // unconditionally and torn down ~270 lines later, which was invisible
     // (no await in between, so no frame composited) but meant that any throw
@@ -2550,13 +2593,23 @@
     const urlVp = (typeof parseViewportHash === 'function')
       ? parseViewportHash(location.hash) : null;
     const urlRegion = new URLSearchParams(location.hash.split('?')[1] || '').get('region');
-    if (urlVp || (urlRegion && urlRegion.trim() && window.RegionFilter)) {
-      Promise.all([regionFilterReady, allNodeCoordsReady]).then(function() {
-        if (gen !== pageGen || !map) return;
+    // The embed always frames its region (All, so Texas, by default) and is
+    // ready once that is done and node positions have loaded.
+    if (urlVp || embedMode || (urlRegion && urlRegion.trim() && window.RegionFilter)) {
+      const frame = function () {
         if (urlVp) {
           map.setView([urlVp.lat, urlVp.lon], urlVp.zoom);
         } else {
-          recenterMapToRegion(RegionFilter.getSelected());
+          recenterMapToRegion(window.RegionFilter ? RegionFilter.getSelected() : null);
+        }
+      };
+      Promise.all([regionFilterReady, allNodeCoordsReady]).catch(function () {}).then(function() {
+        if (gen !== pageGen || !map) return;
+        frame();
+        if (embedMode && nodesLoaded) {
+          // A resized embed is framed the same way again.
+          initEmbedRefit(frame);
+          window.LiveEmbed.markReady();
         }
       });
     } else {
@@ -2722,12 +2775,15 @@
       scrubRelease();
     });
 
-    // Fetch historical timestamps for timeline, then start refresh
-    fetchTimelineTimestamps().then(() => updateTimeline());
-    _timelineRefreshInterval = setInterval(() => {
-      VCR.timelineFetchedScope = 0; // force refetch
+    // Fetch historical timestamps for timeline, then start refresh. The
+    // embed has no timeline, so it fetches none.
+    if (!embedMode) {
       fetchTimelineTimestamps().then(() => updateTimeline());
-    }, 30000);
+      _timelineRefreshInterval = setInterval(() => {
+        VCR.timelineFetchedScope = 0; // force refetch
+        fetchTimelineTimestamps().then(() => updateTimeline());
+      }, 30000);
+    }
 
     // Live clock tick — update LCD every second when in LIVE mode
     _lcdClockInterval = setInterval(() => {
@@ -3051,7 +3107,8 @@
       // Fetch affinity data for hop disambiguation
       fetchAffinityData();
       startAffinityRefresh();
-    } catch (e) { console.error('Failed to load nodes:', e); }
+      return true;
+    } catch (e) { console.error('Failed to load nodes:', e); return false; }
   }
 
   let _affinityInterval = null;
@@ -3617,6 +3674,7 @@
     // entire live view (feed, map, rain, counter — live AND replay). Placed
     // above the counter so livePktCount reflects multibyte-only traffic.
     if (multibyteOnly && !groupIsMultibyte(packets)) return;
+    if (embedMode && !isReplay) window.LiveEmbed.notePacket();
     const first = packets[0];
     const decoded = first.decoded || {};
     const header = decoded.header || {};
@@ -3896,6 +3954,13 @@
       }
     }
     return raw.filter(h => h.pos != null);
+  }
+
+  // Embed only: with prefers-reduced-motion, a packet's path is drawn at once
+  // and fades out, and node pulses fade without growing. The full Live Map
+  // keeps its animation as before.
+  function embedReducedMotion() {
+    return embedMode && !!(window.LiveEmbed && window.LiveEmbed.reducedMotion());
   }
 
   function animatePath(hopPositions, typeName, color, rawHex, onHop, pktMeta) {
@@ -4297,11 +4362,12 @@
 
     if (!isPaused) {
       const dtSec = scaledDt / 1000;
+      const grow = !embedReducedMotion();
       // Inner pulse (58px/sec, fade out 1.15/sec)
-      pulse.r += 58 * dtSec;
+      if (grow) pulse.r += 58 * dtSec;
       pulse.op -= 1.15 * dtSec;
       // Outer highlight ring (grow 20px/sec, fade out 1.35/sec)
-      pulse.hl_r += 20 * dtSec;
+      if (grow) pulse.hl_r += 20 * dtSec;
       pulse.hl_op -= 1.35 * dtSec;
       pulse.hl_weight = pulse.hl_op > 0.4 ? 3 : 2;
     }
@@ -4576,7 +4642,7 @@
     activeAnimations.push({
       from: from,
       to: to,
-      progress: 0, // Start at 0%
+      progress: embedReducedMotion() ? 1 : 0, // Start at 0% (whole at once with reduced motion)
       lastTick: null,
       opacity: mainOpacity,
       isDashed: isDashed,
@@ -4694,6 +4760,7 @@
   const DEDUP_WINDOW = 30000;
 
   function addFeedItem(icon, typeName, payload, hops, color, pkt) {
+    if (embedMode) return; // the embed has no feed
     const feedPanel = document.getElementById('liveFeed');
     const feed = feedPanel ? feedPanel.querySelector('.panel-content') : null;
     if (!feed) return;
@@ -4900,6 +4967,10 @@
     }
     if (window.RegionFilter && typeof RegionFilter.destroy === 'function') RegionFilter.destroy();
     if (_liveAutoTiles) { _liveAutoTiles.destroy(); _liveAutoTiles = null; }
+    if (_embedResizeObserver) { _embedResizeObserver.disconnect(); _embedResizeObserver = null; }
+    if (_embedRefitTimer) { clearTimeout(_embedRefitTimer); _embedRefitTimer = null; }
+    if (embedMode && window.LiveEmbed) window.LiveEmbed.stop();
+    embedMode = false;
     if (map) { window.MC_safeRemoveMap(map); map = null; }
     if (_onResize) {
       window.removeEventListener('resize', _onResize);

@@ -16,10 +16,13 @@ const recenter = source.slice(recenterBegin, recenterEnd);
 assert(begin > 0 && end > begin && recenterBegin > 0 && recenterEnd > recenterBegin);
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function deferred() { let resolve; const promise = new Promise(r => { resolve = r; }); return { promise, resolve }; }
-function harness(hash, selected) {
-  const calls = [], region = deferred(), coords = deferred();
+function harness(hash, selected, opts) {
+  opts = opts || {};
+  const calls = [], region = deferred(), coords = deferred(), ready = [];
   const storage = { 'live-map-view': '{"lat":40,"lng":-70,"zoom":11}', theme: 'dark' };
-  const context = vm.createContext({ URLSearchParams, Promise, window: { RegionFilter: {} },
+  const context = vm.createContext({ URLSearchParams, Promise,
+    window: { RegionFilter: {}, LiveEmbed: { markReady() { ready.push('ready'); } } },
+    embedMode: !!opts.embed, nodesLoaded: opts.nodesLoaded !== false, initEmbedRefit() { ready.push('refit'); },
     location: { hash }, gen: 1, pageGen: 1,
     RegionFilter: { getSelected: () => selected }, regionFilterReady: region.promise, allNodeCoordsReady: coords.promise,
     map: { setView(center, zoom) { calls.push(['view', Array.from(center), zoom]); }, fitBounds(bounds, options) { calls.push(['bounds', JSON.parse(JSON.stringify(bounds)), options]); }, on() {} },
@@ -27,7 +30,7 @@ function harness(hash, selected) {
     MIN_REGION_HALF_SPAN_DEG: 0.35, L: { latLngBounds: (a,b) => [a,b] },
     localStorage: { getItem: key => storage[key], setItem: (key,value) => { storage[key] = value; } } });
   vm.runInContext(parser + '\n' + recenter + '\n' + block, context);
-  return { calls, region, coords, context, storage };
+  return { calls, region, coords, context, storage, ready };
 }
 (async () => {
   let h = harness('#/live?region=all', null);
@@ -65,5 +68,22 @@ function harness(hash, selected) {
   assert.deepStrictEqual(h.calls, [['view', [40, -70], 11]], 'empty region retains the remembered view');
   h = harness('#/live', ['SFO']);
   assert.deepStrictEqual(h.calls, [['view', [40, -70], 11]], 'ordinary visits retain the remembered view');
+  // Live Map embed: always frames its region (All = Texas) even without a
+  // region param, then reports ready; never the remembered view.
+  h = harness('#/live?embed=1', null, { embed: true });
+  assert.deepStrictEqual(h.calls, [], 'embed waits for region and coordinates');
+  h.region.resolve(); h.coords.resolve(); await flush();
+  assert.deepStrictEqual(h.calls[0].slice(0, 2), ['bounds', [[25.6, -106.8], [36.6, -93.4]]]);
+  assert.deepStrictEqual(h.ready, ['refit', 'ready']);
+
+  h = harness('#/live?embed=1&region=all', null, { embed: true, nodesLoaded: false });
+  h.region.resolve(); h.coords.resolve(); await flush();
+  assert.strictEqual(h.calls[0][0], 'bounds');
+  assert.deepStrictEqual(h.ready, [], 'not ready without node positions');
+
+  h = harness('#/live?region=all', null);
+  h.region.resolve(); h.coords.resolve(); await flush();
+  assert.deepStrictEqual(h.ready, [], 'the full Live Map never reports embed readiness');
+
   console.log('Live explicit-All bounds, initialization races, stale navigation and viewport precedence passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

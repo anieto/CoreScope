@@ -1504,3 +1504,78 @@ input.live-node-filter-input:focus {
 .leaflet-zoom-anim .leaflet-liveAnimPane-pane {
   display: none !important;
 }
+
+/* ===========================================================================
+   Live Map embed (#/live?embed=1, live-embed.js, docs/live-map-embed.md).
+   Only the map, its attribution, one status pill and an "Open full map"
+   link; every panel, control and the replay bar are hidden.
+   =========================================================================== */
+body.embed .live-page.live-page--embed {
+  height: 100vh;
+  height: 100dvh;
+}
+.live-page--embed .live-header,
+.live-page--embed .live-feed,
+.live-page--embed .feed-show-btn,
+.live-page--embed .node-detail-backdrop,
+.live-page--embed .live-node-detail,
+.live-page--embed .legend-toggle-btn,
+.live-page--embed .live-legend,
+.live-page--embed .vcr-bar,
+.live-page--embed .leaflet-top {
+  display: none !important;
+}
+.live-page--embed .leaflet-control-attribution {
+  font-size: 10px;
+  max-width: 70%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.live-embed-status,
+.live-embed-open {
+  position: absolute;
+  z-index: 1001;
+  font-family: var(--font);
+  font-size: 12px;
+  line-height: 1;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--card-bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 4px var(--shadow);
+}
+.live-embed-status {
+  top: 8px;
+  left: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+}
+.live-embed-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+.live-embed-status[data-state="live"] .live-embed-dot { background: var(--status-green); }
+.live-embed-status[data-state="connecting"] .live-embed-dot,
+.live-embed-status[data-state="reconnecting"] .live-embed-dot { background: var(--status-yellow); }
+.live-embed-status[data-state="error"] .live-embed-dot { background: var(--status-red); }
+.live-embed-open {
+  top: 8px;
+  right: 8px;
+  text-decoration: none;
+}
+.live-embed-open:hover,
+.live-embed-open:focus-visible {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+@media (max-width: 420px) {
+  .live-embed-status,
+  .live-embed-open { font-size: 11px; padding: 5px 8px; }
+}

@@ -6,6 +6,8 @@
 
 Valid `lat`, `lon`, and optional `zoom` viewport parameters take precedence over automatic region framing. Region configuration and initial coordinates finish loading before the explicit URL view is finalized; stale page initialization does not move a later map. Theme, map layers, and other unrelated preferences are preserved.
 
+For an iframe preview on another site, use the Live Map embed (`#/live?embed=1&region=all`), which starts on All Regions without touching the visitor's saved settings: see [live-map-embed.md](live-map-embed.md).
+
 This reuses the existing Texas extent and padding. It introduces no new configuration or customizer values, and no work in packet/render hot paths.
 
 ## Deployment and validation

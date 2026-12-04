@@ -1149,6 +1149,9 @@ type ClientConfigResponse struct {
 	LOS *LOSClientConfig `json:"los,omitempty"`
 	// Present only when planner.enabled (planner_config.go).
 	Planner *PlannerClientConfig `json:"planner,omitempty"`
+	// Present only when embed.allowedParentOrigins has a valid origin: where
+	// the Live Map embed may post its status messages (embed_config.go).
+	Embed *EmbedClientConfig `json:"embed,omitempty"`
 }
 
 // ClientUserManagement tells the frontend that accounts exist, and whether

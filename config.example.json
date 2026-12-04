@@ -419,6 +419,10 @@
     "maxLegKm": 100,
     "userReach": { "d50Km": 2.7, "slope": 0.30 }
   },
+  "embed": {
+    "_comment": "Live Map embed (#/live?embed=1, docs/live-map-embed.md). OPT-IN. allowedParentOrigins lists the exact origins (https://host[:port], no path or wildcard; http only for localhost, 127.0.0.1 and [::1], for local testing) that may frame this analyzer: every page then gets Content-Security-Policy frame-ancestors 'self' plus these origins, which also blocks framing by any other site, and the embed posts its status messages only to these origins. Empty (default) = no framing header and no messages. Invalid entries are logged and ignored at startup.",
+    "allowedParentOrigins": []
+  },
   "terrain": {
     "_comment": "SRTM terrain shared by route line-of-sight (los) and the repeater planner, so both read the same tiles and give a leg the same verdict. Used only while los.enabled or planner.enabled is true. 1° tiles (~5.6 MB each) are fetched on demand into server memory only (no disk, no DB); downloads are budgeted at 20 tiles/min, 200/h for both features together. tileUrl: base of an SRTM skadi tile tree (<tileUrl>/N30/N30W098.hgt.gz), https without a query; the default is AWS Open Data. tileCacheTiles caps resident tiles (~2.9 MB each), 4-200; the cache never holds fewer than the largest single load of an enabled feature (16 tiles for route LOS, 12 for the planner at its default sizes), so a smaller value is raised at startup.",
     "tileUrl": "https://s3.amazonaws.com/elevation-tiles-prod/skadi",

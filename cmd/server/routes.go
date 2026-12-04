@@ -575,6 +575,7 @@ func (s *Server) handleConfigClient(w http.ResponseWriter, r *http.Request) {
 		HomeArea:                       s.cfg.HomeArea,
 		LOS:                            s.cfg.LOS.clientConfig(),
 		Planner:                        s.cfg.Planner.clientConfig(s.cfg.LOS),
+		Embed:                          s.cfg.embedClientConfig(),
 	})
 }
 

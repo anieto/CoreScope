@@ -898,6 +898,11 @@
     window.MC_LOS_CFG = (cfg.los && typeof cfg.los === 'object') ? cfg.los : null;
     // Repeater planner: present only when the server enables planner.
     window.MC_PLANNER_CFG = (cfg.planner && typeof cfg.planner === 'object') ? cfg.planner : null;
+    // Live Map embed: the parent sites its status messages may go to
+    // (embed.allowedParentOrigins on the server; empty = none).
+    window.MC_EMBED_PARENT_ORIGINS = (cfg.embed && Array.isArray(cfg.embed.parentOrigins))
+      ? cfg.embed.parentOrigins.filter(function (o) { return typeof o === 'string' && o && o !== '*'; })
+      : [];
     // #1574 — operator-configurable cap on /live map node count.
     if (cfg.liveMapMaxNodes != null) window.LIVE_MAP_MAX_NODES = cfg.liveMapMaxNodes;
     // #1784 — path trust threshold: minimum hash bytes for mapping evidence.

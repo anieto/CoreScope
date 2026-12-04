@@ -384,7 +384,14 @@ func main() {
 	absPublic, _ := filepath.Abs(publicDir)
 	if _, err := os.Stat(absPublic); err == nil {
 		fs := http.FileServer(http.Dir(absPublic))
-		router.PathPrefix("/").Handler(wsOrStatic(hub, spaHandler(absPublic, fs, os.Getenv(siteURLEnv))))
+		embedOrigins, rejectedOrigins := cfg.Embed.embedOrigins()
+		for _, o := range rejectedOrigins {
+			log.Printf("[embed] ignoring allowedParentOrigins entry %q: not an exact https origin (http only for localhost)", o)
+		}
+		if len(embedOrigins) > 0 {
+			log.Printf("[embed] UI may be framed by: %s", strings.Join(embedOrigins, " "))
+		}
+		router.PathPrefix("/").Handler(wsOrStatic(hub, withFrameAncestors(embedOrigins, spaHandler(absPublic, fs, os.Getenv(siteURLEnv)))))
 		log.Printf("[static] serving %s", absPublic)
 	} else {
 		log.Printf("[static] directory %s not found — API-only mode", absPublic)

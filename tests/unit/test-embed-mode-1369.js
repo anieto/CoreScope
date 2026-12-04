@@ -93,6 +93,26 @@ test('map + empty search → false', () => {
   assert.strictEqual(ctx.shouldEmbedRoute('map', ''), false);
 });
 
+// Live Map embed: /#/live is allowed only in an embed session, i.e. a page
+// loaded with #/live?embed=1 whose storage embed-session.js isolated.
+test('live + embed=1 without an embed session → false', () => {
+  delete ctx.window.CSEmbedSession;
+  assert.strictEqual(ctx.shouldEmbedRoute('live', 'embed=1&region=all'), false);
+});
+test('live + embed=1 with an inactive session → false', () => {
+  ctx.window.CSEmbedSession = { active: false };
+  assert.strictEqual(ctx.shouldEmbedRoute('live', 'embed=1'), false);
+});
+test('live + embed=1 in an embed session → true', () => {
+  ctx.window.CSEmbedSession = { active: true };
+  assert.strictEqual(ctx.shouldEmbedRoute('live', 'embed=1&region=all&theme=dark'), true);
+});
+test('live without embed=1 in an embed session → false', () => {
+  ctx.window.CSEmbedSession = { active: true };
+  assert.strictEqual(ctx.shouldEmbedRoute('live', 'region=all'), false);
+  delete ctx.window.CSEmbedSession;
+});
+
 console.log('\n' + '═'.repeat(40));
 console.log('  embed-mode helper: ' + passed + ' passed, ' + failed + ' failed');
 console.log('═'.repeat(40) + '\n');

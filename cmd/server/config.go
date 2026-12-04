@@ -265,6 +265,10 @@ type Config struct {
 	// enabled=false fetches no terrain tiles and /api/planner/* answers 404.
 	Planner *PlannerConfig `json:"planner,omitempty"`
 
+	// Sites allowed to frame the UI for the Live Map embed (embed_config.go).
+	// OPT-IN: nil or empty sends no framing header.
+	Embed *EmbedConfig `json:"embed,omitempty"`
+
 	// SRTM terrain tiles shared by route LOS and the planner
 	// (terrain_config.go). Read only while one of them is enabled.
 	Terrain *TerrainConfig `json:"terrain,omitempty"`

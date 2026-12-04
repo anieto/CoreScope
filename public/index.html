@@ -6,6 +6,9 @@
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>MeshTexas</title>
+  <!-- Live Map embed (#/live?embed=1): must run before anything reads
+       localStorage, so the embed never touches saved settings. -->
+  <script src="embed-session.js?v=__BUST__"></script>
 
   <!-- Open Graph / Discord embed -->
   <meta property="og:title" content="MeshTexas">
@@ -266,6 +269,7 @@
   <script src="audio-v1-constellation.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
   <script src="audio-lab.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
   <script src="drag-manager.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
+  <script src="live-embed.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
   <script src="live.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
   <script src="observer-neighbors.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
   <script src="observers.js?v=__BUST__" onerror="console.error('Failed to load:', this.src)"></script>
