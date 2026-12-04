@@ -76,7 +76,7 @@ test('no setInterval remains in animation hot path', () => {
   // Count total setInterval occurrences
   const matches = src.match(/setInterval\(/g) || [];
   // Count known OK ones: _timelineRefreshInterval, _lcdClockInterval, _pruneInterval, _rateCounterInterval, _affinityInterval
-  const okPatterns = ['_timelineRefreshInterval', '_lcdClockInterval', '_pruneInterval', '_rateCounterInterval', '_affinityInterval'];
+  const okPatterns = ['_timelineRefreshInterval', '_lcdClockInterval', '_pruneInterval', '_rateCounterInterval', '_affinityInterval', '_nodeCoordsInterval'];
   let okCount = 0;
   for (const p of okPatterns) {
     if (src.includes(p + ' = setInterval') || src.includes(p + '= setInterval')) okCount++;
@@ -84,6 +84,21 @@ test('no setInterval remains in animation hot path', () => {
   // Allow some non-animation setIntervals (the 4 UI ones above)
   assert.ok(matches.length <= okCount + 1,
     `Found ${matches.length} setInterval calls, expected at most ${okCount + 1} (non-animation). Some animation setIntervals may remain.`);
+});
+
+test('every setInterval in live.js is kept in a handle that destroy() clears', () => {
+  // A bare setInterval(...) outlives the page: each visit to Live would add
+  // another timer that keeps running after navigating away.
+  const bare = src.split('\n').filter((l) => /setInterval\(/.test(l) && !/\b(_\w+)\s*=\s*setInterval\(/.test(l));
+  assert.deepStrictEqual(bare, [], 'setInterval without a handle: ' + bare.join(' | '));
+  const destroyStart = src.indexOf('  function destroy() {');
+  const destroyEnd = src.indexOf('\n  }\n', destroyStart);
+  const destroyBody = src.slice(destroyStart, destroyEnd);
+  const handles = Array.from(new Set((src.match(/\b(_\w+)\s*=\s*setInterval\(/g) || []).map((m) => m.match(/_\w+/)[0])));
+  assert.ok(handles.length >= 6, 'found the interval handles: ' + handles.join(', '));
+  for (const h of handles) {
+    assert.ok(destroyBody.includes('clearInterval(' + h + ')'), 'destroy() does not clear ' + h);
+  }
 });
 
 console.log(`\n${passed} passed, ${failed} failed\n`);

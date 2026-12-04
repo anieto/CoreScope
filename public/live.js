@@ -56,6 +56,9 @@
   // while the new region's fetch is still in flight.
   let allNodeCoords = {};
   let allNodeCoordsReady = null; // first loadAllNodeCoords(), for the ?region= framing
+  // 5-minute loadAllNodeCoords refresh; cleared in destroy() so leaving Live
+  // does not leave a full node-coordinates fetch running every 5 minutes.
+  let _nodeCoordsInterval = null;
   let packetCount = 0;
   let activeAnims = 0;
   const MAX_CONCURRENT_ANIMS = 20;
@@ -1927,7 +1930,8 @@
       // 5-minute cadence as the other slow-moving background recomputers
       // (bridge/coverage/redundancy scores) on the server side.
       allNodeCoordsReady = loadAllNodeCoords();
-      setInterval(loadAllNodeCoords, 5 * 60 * 1000);
+      if (_nodeCoordsInterval) clearInterval(_nodeCoordsInterval);
+      _nodeCoordsInterval = setInterval(loadAllNodeCoords, 5 * 60 * 1000);
       regionFilterChangeHandler = RegionFilter.onChange(async function(selected) {
         // Recenter no longer waits on the region-scoped /api/nodes reload
         // below — it only needs allNodeCoords, which is independent of the
@@ -4886,6 +4890,7 @@
     if (_pruneInterval) { clearInterval(_pruneInterval); _pruneInterval = null; }
     if (_feedTimestampInterval) { clearInterval(_feedTimestampInterval); _feedTimestampInterval = null; }
     if (_affinityInterval) { clearInterval(_affinityInterval); _affinityInterval = null; }
+    if (_nodeCoordsInterval) { clearInterval(_nodeCoordsInterval); _nodeCoordsInterval = null; }
     // Unsubscribe rather than close: the socket belongs to app.js and the
     // rest of the app still needs it.
     if (wsHandler) { offWS(wsHandler); wsHandler = null; }
