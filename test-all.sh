@@ -235,6 +235,7 @@ node tests/unit/test-region-filter-setselected.js
 node tests/unit/test-region-filter-url-param.js
 node tests/unit/test-live-url-region-view.js
 node tests/unit/test-live-embed.js
+node tests/unit/test-live-render-batch.js
 node tests/unit/test-repeater-metric-scatter.js
 node tests/unit/test-reported-nodes.js
 node tests/unit/test-rx-coverage-config-race.js

@@ -22,7 +22,7 @@ function harness(hash, selected, opts) {
   const storage = { 'live-map-view': '{"lat":40,"lng":-70,"zoom":11}', theme: 'dark' };
   const context = vm.createContext({ URLSearchParams, Promise,
     window: { RegionFilter: {}, LiveEmbed: { markReady() { ready.push('ready'); } } },
-    embedMode: !!opts.embed, nodesLoaded: opts.nodesLoaded !== false, initEmbedRefit() { ready.push('refit'); },
+    embedFramed: false, cullMarkers: opts.cullMarkers || (async () => true), embedMode: !!opts.embed, nodesLoaded: opts.nodesLoaded !== false, initEmbedRefit() { ready.push('refit'); },
     location: { hash }, gen: 1, pageGen: 1,
     RegionFilter: { getSelected: () => selected }, regionFilterReady: region.promise, allNodeCoordsReady: coords.promise,
     map: { setView(center, zoom) { calls.push(['view', Array.from(center), zoom]); }, fitBounds(bounds, options) { calls.push(['bounds', JSON.parse(JSON.stringify(bounds)), options]); }, on() {} },
@@ -84,6 +84,20 @@ function harness(hash, selected, opts) {
   h = harness('#/live?region=all', null);
   h.region.resolve(); h.coords.resolve(); await flush();
   assert.deepStrictEqual(h.ready, [], 'the full Live Map never reports embed readiness');
+
+  const attachment = deferred();
+  h = harness('#/live?region=all', null, {embed:true, cullMarkers: () => attachment.promise});
+  h.region.resolve(); h.coords.resolve(); await flush();
+  assert.deepStrictEqual(h.ready, [], 'do not announce ready while markers are attaching');
+  attachment.resolve(true); await flush();
+  assert.deepStrictEqual(h.ready, ['refit','ready']);
+
+  const abandoned = deferred();
+  h = harness('#/live?region=all', null, {embed:true, cullMarkers: () => abandoned.promise});
+  h.region.resolve(); h.coords.resolve(); await flush();
+  h.context.pageGen++;
+  abandoned.resolve(false); await flush();
+  assert.deepStrictEqual(h.ready, [], 'navigation during rendering never reports stale readiness');
 
   console.log('Live explicit-All bounds, initialization races, stale navigation and viewport precedence passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });

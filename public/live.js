@@ -21,6 +21,7 @@
   let _liveAutoTiles = null; // MC_attachAutoTiles handle for the basemap
   // Live Map embed (#/live?embed=1, live-embed.js): set per init().
   let embedMode = false;
+  let embedFramed = false;
   let _embedResizeObserver = null;
   let _embedRefitTimer = null;
   let _embedInteracted = false;
@@ -1446,6 +1447,7 @@
     // Live Map embed: app.js has set body.embed only for an embed session.
     embedMode = !!(window.LiveEmbed && window.LiveEmbed.isActive() && document.body.classList.contains('embed'));
     _embedInteracted = false;
+    embedFramed = false;
     if (embedMode) {
       const page = app.querySelector('.live-page');
       page.classList.add('live-page--embed');
@@ -1572,8 +1574,24 @@
     }
 
     let _cullRAF = null;
+    let embedCullRevision = 0;
     function cullMarkers() {
       if (!map || !nodesLayer) return;
+      if (embedMode) {
+        if (!embedFramed) return Promise.resolve(true);
+        const revision = ++embedCullRevision;
+        const currentMap = map;
+        const currentLayer = nodesLayer;
+        const bounds = map.getBounds().pad(0.5);
+        return window.LiveRenderBatch.run(Object.keys(nodeMarkers), function (key) {
+          const marker = nodeMarkers[key];
+          if (!marker) return;
+          const isVisible = bounds.contains(marker.getLatLng());
+          const hasLayer = currentLayer.hasLayer(marker);
+          if (isVisible && !hasLayer) currentLayer.addLayer(marker);
+          else if (!isVisible && hasLayer) currentLayer.removeLayer(marker);
+        }, { valid: function () { return gen === pageGen && map === currentMap && revision === embedCullRevision; } });
+      }
       if (_cullRAF) return; // Skip if a cull is already queued for this frame
 
       _cullRAF = requestAnimationFrame(() => {
@@ -2603,10 +2621,15 @@
           recenterMapToRegion(window.RegionFilter ? RegionFilter.getSelected() : null);
         }
       };
-      Promise.all([regionFilterReady, allNodeCoordsReady]).catch(function () {}).then(function() {
+      Promise.all([regionFilterReady, allNodeCoordsReady]).catch(function () {}).then(async function() {
         if (gen !== pageGen || !map) return;
         frame();
         if (embedMode && nodesLoaded) {
+          // Frame the empty map first; attach only visible markers in short tasks.
+          embedFramed = true;
+          let attached = await cullMarkers();
+          while (!attached && gen === pageGen && map) attached = await cullMarkers();
+          if (!attached || gen !== pageGen || !map) return;
           // A resized embed is framed the same way again.
           initEmbedRefit(frame);
           window.LiveEmbed.markReady();
@@ -3093,14 +3116,21 @@
           }
         }
       }
-      list.forEach(n => {
+      const renderNode = n => {
         if (n.lat != null && n.lon != null && !(n.lat === 0 && n.lon === 0)) {
           n._fromAPI = true;
           n._liveSeen = now;
           nodeData[n.public_key] = n;
           addNodeMarker(n);
         }
-      });
+      };
+      if (embedMode) {
+        const currentMap = map;
+        const rendered = await window.LiveRenderBatch.run(list, renderNode, {
+          valid: function () { return gen === pageGen && map === currentMap; }
+        });
+        if (!rendered) return false;
+      } else list.forEach(renderNode);
       const _el2 = document.getElementById('liveNodeCount'); if (_el2) _el2.textContent = Object.keys(nodeMarkers).length;
       // Initialize shared HopResolver with loaded nodes
       if (window.HopResolver) HopResolver.init(list);
@@ -3368,7 +3398,7 @@
       popupAnchor: [0, -sizePx / 2]
     });
     const marker = L.marker([n.lat, n.lon], { icon: icon, interactive: true });
-    if (nodesLayer) {
+    if (nodesLayer && (!embedMode || embedFramed)) {
       try {
         // If the marker is outside the current map bounds, it is intentionally
         // deferred to save DOM nodes. cullMarkers() is the only path that will
@@ -4971,6 +5001,7 @@
     if (_embedRefitTimer) { clearTimeout(_embedRefitTimer); _embedRefitTimer = null; }
     if (embedMode && window.LiveEmbed) window.LiveEmbed.stop();
     embedMode = false;
+    embedFramed = false;
     if (map) { window.MC_safeRemoveMap(map); map = null; }
     if (_onResize) {
       window.removeEventListener('resize', _onResize);

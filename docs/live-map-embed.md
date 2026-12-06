@@ -137,3 +137,18 @@ Never add a localhost origin to a production config. Locally:
 - `public/app.js`: `shouldEmbedRoute` allows `live` in an embed session; `corescope:ws-state` events, `isWSOpen()`, `stopWS()`.
 - `cmd/server/embed_config.go`: `embed.allowedParentOrigins`, the framing header and the client config field.
 - Tests: `tests/unit/test-live-embed.js`, `tests/unit/test-embed-mode-1369.js`, `tests/unit/test-live-url-region-view.js`, `cmd/server/embed_config_test.go`.
+
+
+## Cooperative marker rendering (December 6, 2026)
+
+Embed startup constructs node markers without attaching them to the map until region/explicit viewport framing is complete. Node construction and visible-marker attachment use `live-render-batch.js`: O(n) total work, yielding after at most 32 items or approximately 6ms of work (an individual item may exceed that budget). No additional API calls or node copies are introduced. The existing 10,000-node/configured safety cap still applies.
+
+New viewport revisions supersede pending attachment work; navigation cancels work through the existing page generation guard. The embed sends `ready` only after marker attachment finishes. Full-map rendering remains synchronous, using its existing marker path, styles, interactions, and packet handling. This change introduces no deployment configuration.
+
+### Validation
+
+- 10,000-item unit coverage checks order, bounded per-task work, cancellation and errors. Tests exercise the actual marker function to verify no embed DOM attachment before framing and unchanged full-map attachment. Viewport tests cover delayed readiness and navigation during attachment.
+- Local browser comparison with the same 1,559 visible public nodes: baseline longest task 177ms; optimized longest task 63ms. A subsequent optimized dark-mode load recorded no tasks over 50ms. These local observations are not throttled Lighthouse results and must not be presented as production scores.
+- Browser rendering verified the retained role markers, Texas framing, light/dark artwork and normal full-map controls. The local read-only API proxy does not relay WebSockets, so live packet delivery was not exercised in this comparison.
+- ESLint: 0 errors, 87 existing warnings. 256 of 259 standalone unit suites passed. The three failing suites also fail on the untouched parent revision in this macOS environment: `test-manage-workflow.js`, `test-issue-1956-release-routing.js` (old Bash lacks mapfile), and `test-preflight-xss-gate.js` (shell parsing). No Go code changed; Go is unavailable in this environment.
+- Before deployment, run the complete suite in the Linux build environment. After deployment, verify real packet activity and repeat desktop PageSpeed against the website embed.
