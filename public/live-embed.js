@@ -152,7 +152,7 @@
     link.className = 'live-embed-open';
     link.target = '_blank';
     link.rel = 'noopener';
-    link.href = location.origin + location.pathname + '#/live';
+    link.href = location.origin + location.pathname + '#/live?region=all';
     link.textContent = 'Open full map ↗';
     container.appendChild(link);
     return el;

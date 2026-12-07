@@ -157,6 +157,33 @@ const E = loadEmbed();
 
 console.log('\nlive-embed.js — postMessage interface');
 
+test('Open full map explicitly selects All Regions without embed or theme state', () => {
+  const children = [];
+  const win = {
+    addEventListener: () => {}, removeEventListener: () => {},
+    CSEmbedSession: { active: true },
+    location: { origin: 'https://analyzer.example', pathname: '/analyzer/', hash: '#/live?embed=1&region=all&theme=dark' },
+    document: { createElement: () => ({
+      setAttribute: () => {}, querySelector: () => ({ textContent: '' }),
+    }) },
+  };
+  win.window = win;
+  const ctx = vm.createContext(Object.assign(win, { Promise, setTimeout, clearTimeout }));
+  vm.runInContext(embedSrc, ctx);
+  try {
+    win.LiveEmbed.start({ appendChild: el => children.push(el) });
+    const link = children.find(el => el.className === 'live-embed-open');
+    assert.ok(link);
+    assert.strictEqual(link.href, 'https://analyzer.example/analyzer/#/live?region=all');
+    assert.strictEqual(link.target, '_blank');
+    assert.strictEqual(link.rel, 'noopener');
+    assert.ok(!link.href.includes('embed='));
+    assert.ok(!link.href.includes('theme='));
+  } finally {
+    win.LiveEmbed.stop();
+  }
+});
+
 test('messages carry exactly the documented v1 fields', () => {
   assert.deepStrictEqual(Object.assign({}, E._buildMessage('ready')),
     { source: 'corescope-live-embed', version: 1, type: 'ready' });
