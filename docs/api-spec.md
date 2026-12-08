@@ -18,6 +18,7 @@
 - [POST /api/perf/reset](#post-apiperfreset)
 - [GET /api/nodes](#get-apinodes)
 - [GET /api/nodes/search](#get-apinodessearch)
+- [GET /api/nodes/neighbor-rank](#get-apinodesneighbor-rank)
 - [GET /api/nodes/bulk-health](#get-apinodesbulk-health)
 - [GET /api/nodes/network-status](#get-apinodesnetwork-status)
 - [GET /api/nodes/:pubkey](#get-apinodespubkey)
@@ -35,6 +36,7 @@
 - [GET /api/observers/:id/analytics](#get-apiobserversidanalytics)
 - [GET /api/channels](#get-apichannels)
 - [GET /api/channels/:hash/messages](#get-apichannelshashmessages)
+- [GET /api/known-channels](#get-apiknown-channels)
 - [GET /api/rf-noise](#get-apirf-noise)
 - [GET /api/elevation/profile](#get-apielevationprofile)
 - [GET /api/planner/profile](#get-apiplannerprofile)
@@ -42,6 +44,7 @@
 - [GET /api/planner/viewshed](#get-apiplannerviewshed)
 - [GET /api/planner/coverage](#get-apiplannercoverage)
 - [GET /api/analytics/rf](#get-apianalyticsrf)
+- [GET /api/analytics/observer-comparison](#get-apianalyticsobserver-comparison)
 - [GET /api/analytics/topology](#get-apianalyticstopology)
 - [GET /api/analytics/retransmissions](#get-apianalyticsretransmissions)
 - [GET /api/analytics/channels](#get-apianalyticschannels)
@@ -412,6 +415,46 @@ Paginated node list with filtering.
 
 ---
 
+## GET /api/nodes/neighbor-rank
+
+Leaderboard of nodes ranked by neighbour count (#2100). The Reach page's Rank card (`importance.degree_rank`, `importance.nodes_with_edges`) uses the same rank, so the two always agree.
+
+### Query Parameters
+
+| Param    | Type    | Required | Description |
+|----------|---------|----------|-------------|
+| `q`      | string  | no       | Trimmed, max 64 chars. Case-insensitive name substring, or pubkey prefix. |
+| `role`   | string  | no       | One of `repeater`, `room`, `companion`, `sensor`. |
+| `offset` | integer | no       | 0 to 1,000,000. Default 0. |
+| `limit`  | integer | no       | 1 to 200. Default 50. |
+| `focus`  | string  | no       | 64-hex pubkey, case-insensitive; anything else is `400`. When that node is in the filtered list, `offset` is ignored and the `limit`-aligned page containing it is returned (`offset = index / limit * limit`). Otherwise `offset` applies. |
+
+A bad value returns `400`. `503` when the degree snapshot is unavailable.
+
+### Response `200`
+
+```jsonc
+{
+  "entries": [
+    { "rank": number, "pubkey": string (lowercase hex), "name": string,
+      "role": string, "neighbors": number }
+  ],                                     // never null
+  "total": number,                       // entries matching q/role, before paging
+  "offset": number,                      // offset of entries[0] in the filtered list (the focus page's when focus matched)
+  "ranked": number,                      // size of the visible ranked population
+  "snapshot_at": string (RFC3339 UTC)    // time of the degree snapshot
+}
+```
+
+**Rank rules:**
+- `neighbors` is the all-time count of distinct `neighbor_edges` rows touching the node. It is a historical neighbour count, not a measure of radio quality or current reachability. A node's count includes edges to hidden neighbours.
+- Population: nodes that have a row in the node cache and at least one edge and are visible by the same rule `/api/nodes` uses (blacklist, hidden name prefixes, geo_filter). A pubkey with no nodes row is never ranked (its name cannot be checked against the hidden prefixes). Only edges whose both ends are valid 64-hex pubkeys count toward `neighbors`; rows with an empty or short key are ignored. Hidden nodes are neither listed nor counted in `ranked`.
+- Order: neighbours descending, then pubkey ascending. Ties share a rank (competition ranking: 1, 1, 3).
+- `q` and `role` narrow the list but never renumber it: each entry keeps its rank in the whole population.
+- Degrees come from a snapshot refreshed at most every 60 seconds; the ranked view is rebuilt when the snapshot, the visibility rules or the node cache change (a rename into a hidden prefix applies after the next node-cache refresh, at most 30 s). Names and roles come from the node cache; a pubkey with no nodes row has empty `name` and `role`.
+
+---
+
 ## GET /api/nodes/search
 
 Quick node search for autocomplete/typeahead.
@@ -616,7 +659,14 @@ Detailed health information for a single node.
     // #2451 this averaged every transmission involving the node, relayed
     // copies included.
     "avgSnr":             number | null,
-    "avgHops":            number,    // rounded integer
+    // One sample per transmission involving this node in the packet store
+    // (sender, recipient or resolved relay). Take the hop count of its longest
+    // observed path and skip empty paths. Additional copies carry no extra weight.
+    "avgHops":            number,    // rounded mean, zero when there are no samples
+    "pathHops": {                    // omitted when there are no samples
+      "median": number,              // mean of the two middle lengths for an even sample
+      "p90":    integer              // length at rank ceil(0.9 * sample count), starting at 1
+    },
     "lastHeard":          string (ISO) | null
   },
   "recentPackets": [                 // last 20 packets, observations stripped
@@ -880,8 +930,21 @@ Per-node RF reach report (two-way link quality). Computes **directional** link c
 path adjacency (a flood path is recorded origin→observer, so in `[A,B]` B received
 A directly). A link is **bidirectional** when both directions have observations;
 the **bottleneck** (weaker direction) rates two-way stability. Read-only; bounded
-to a recent window. Identifies nodes only by **unique 2–3 byte** path prefixes
-(1-byte prefixes collide and are excluded).
+to a recent window. A 1-, 2- or 3-byte path prefix counts when it resolves uniquely
+to the node among relay-capable nodes. Prefixes shared by multiple candidates
+do not identify an individual relay.
+
+The windowed links, relay counts and direct-observer signal averages exclude
+observations whose direction is `tx` before the scan cap. Other observers can
+still contribute reception evidence for the same transmission. Legacy reports
+with missing or empty direction remain eligible.
+
+The link and direct-observer lists omit blacklisted node or observer keys and
+neighbours whose name in the report matches a hidden prefix. Their counts
+reflect the listed neighbours. Relay observations still count each eligible
+reception with the target in the recorded path. The Reach page shows the
+greatest known distance between reported positions among the links displayed
+for the selected directions and window.
 
 ### Query Parameters
 
@@ -899,8 +962,8 @@ to a recent window. Identifies nodes only by **unique 2–3 byte** path prefixes
   "reliable_tokens": [string],          // uppercase hex prefixes unique to this node ([] if unidentifiable)
   "importance": {
     "neighbor_degree":    number,        // all-time, from neighbor_edges
-    "degree_rank":        number,        // 1-based rank among nodes with edges
-    "nodes_with_edges":   number,
+    "degree_rank":        number,        // 1-based rank among visible nodes with edges (0 = not ranked); ties share a rank
+    "nodes_with_edges":   number,        // size of that visible population
     "relay_observations": number,        // windowed obs with this node anywhere in path
     "bidirectional_links":number,
     "direct_observers":   number
@@ -923,14 +986,18 @@ to a recent window. Identifies nodes only by **unique 2–3 byte** path prefixes
 `reliable_tokens: []` means the node has no unique 1–3 byte prefix and cannot be
 reliably identified in paths; `links`/`direct_observers` will be empty.
 
+`we_hear` and `they_hear` count attributed hop occurrences in each direction.
+If a directed hop repeats in one path, that reception can contribute to the
+same link more than once. It counts once toward `relay_observations`.
+
 ### Caching & limits
 
 - **Response cache:** computed responses are cached for **5 minutes** per
   `pubkey|days`. Polling faster than that returns an identical body — clients
   should not expect sub-5-minute freshness.
-- **Scan cap:** the windowed path scan is hard-capped at **200,000** rows. A node
-  with more matching observations in the window is truncated (counts become a
-  representative sample rather than exhaustive).
+- **Scan cap:** the windowed path scan examines at most **200,000** matching
+  observations. Above that limit the counts describe the rows examined. The
+  scan has no guaranteed sampling order.
 
 ### Response `400`
 
@@ -950,7 +1017,7 @@ Returned when the node is unknown or blacklisted.
 
 ### Response `429`
 
-At most 2 uncached reports compute at once, with up to 8 distinct cold build
+Reach reports and observer comparisons share 2 scan slots, with up to 8 distinct cold build
 leaders waiting for a slot for up to 3 s. A further distinct cold leader gets
 429 immediately when the queue is full; an admitted leader gets 429 if no
 slot frees before its wait expires. Waiting holds no database connection.
@@ -1241,7 +1308,9 @@ Single observer detail.
 
 ## GET /api/observers/:id/analytics
 
-Per-observer analytics.
+The packet timeline, packet type counts and recent packets include the observer's
+TX and RX reports. The unique-node timeline and SNR distribution exclude reports
+marked `tx`. Reports without a recorded direction remain eligible for both charts.
 
 ### Query Parameters
 
@@ -1352,6 +1421,67 @@ Messages for a specific channel.
 The same field is on the WebSocket `packet` broadcast, both top-level and inside `packet`.
 
 ---
+
+## GET /api/known-channels
+
+This public endpoint returns the cached community channel catalogue. A channel can appear before CoreScope observes or decrypts any messages on it.
+
+### Query Parameters
+
+| Param | Type | Default | Description |
+|-------|------|---------|-------------|
+| `region` | string | All entries | One catalogue label. Matching ignores case and surrounding whitespace. A blank value selects all entries. Commas are part of the label. |
+
+### Response `200`
+
+```json
+{
+  "generatedAt": "edition-7",
+  "license": "CC0-1.0",
+  "fetchedAt": "2026-01-02T03:04:05.123456789+02:00",
+  "source": "https://example.invalid/channels.json",
+  "entries": [
+    { "channel": "#example", "region": "test-region", "regionName": "Example region" }
+  ]
+}
+```
+
+`source` is the configured catalogue URL. `fetchedAt` is the server's last successful fetch time in RFC 3339 format, with optional fractional seconds and the server's UTC offset (`Z` for UTC).
+
+Each entry has a trimmed `channel` (including any `#` prefix) and a trimmed, lowercase `region`. The catalogue can use any region label, including an empty string. The optional fields `generatedAt` and `license` on the snapshot and `description`, `key`, and `regionName` on each entry are copied verbatim and omitted when empty. Entry order is unspecified.
+
+A cached snapshot uses `Cache-Control: public, max-age=300`. An empty catalogue or unmatched region returns the snapshot metadata with `"entries": []`. A failed refresh keeps the last successful snapshot.
+
+Before the first successful fetch, including when fetching is disabled, the response uses `Cache-Control: public, max-age=30` and has this body.
+
+```json
+{ "fetchedAt": "0001-01-01T00:00:00Z", "source": "", "entries": [] }
+```
+
+---
+
+## GET /api/analytics/observer-comparison
+
+Compare one reference observer with the other visible observers over the last 24 hours.
+Pass its ID in the required `ref` parameter. Optional `region` takes comma-separated IATA
+codes for the peers. The reference can belong to any region. An absent `ref` returns
+400. An unknown, inactive or blacklisted reference returns 404. Region selections
+share the same reference snapshot for up to 30 seconds. Cold reference comparisons
+and Reach reports share 2 scan slots and room for 8 distinct requests to wait.
+Requests for the same reference share a single place. A full queue or a 3-second
+wait without a slot returns 429 with a `Retry-After` header in seconds.
+
+`referenceTotal` is the number of distinct transmissions received by the reference.
+`peers` lists each peer's `id`, `name`, distinct `total`, and number `shared` with the
+reference, in descending order of shared transmissions. Divide `shared` by
+`referenceTotal` or `total` for the respective overlap percentages. A zero
+denominator has no defined percentage.
+
+Only stored observations within the window count. Explicit TX observations are
+excluded. For each shared transmission, average the available SNR separately at
+each receiver. `snrDelta` is the mean of the peer minus reference differences in
+dB for the `snrPairs` transmissions with measurements at both receivers. With no
+pairs, `snrDelta` is `null`.
 
 ## GET /api/analytics/rf
 
@@ -3022,7 +3152,7 @@ Returns `[]` when no areas are configured.
 
 ## GET /api/config/areas/polygons
 
-Full area definitions including polygon/bounding-box coordinates. Intended for map rendering tools (e.g. the area-map debug tool).
+Returns polygon coordinates and bounds for every configured area, including entries with an empty label. The Area Map tool uses this endpoint.
 
 ### Response `200`
 
@@ -3031,14 +3161,18 @@ Full area definitions including polygon/bounding-box coordinates. Intended for m
   {
     "key":   string,
     "label": string,
-    "polygon": [[number, number]] | undefined,   // [lat, lon] pairs (if polygon-style)
-    "latMin":  number | undefined,               // bounding-box style
+    "polygon": [[number, number]] | undefined,   // [latitude, longitude] in degrees
+    "latMin":  number | undefined,               // each bound can appear independently or alongside a polygon
     "latMax":  number | undefined,
     "lonMin":  number | undefined,
     "lonMax":  number | undefined
   }
 ]
 ```
+
+CoreScope decodes each JSON vertex into a fixed pair, filling missing positions with zero and discarding elements after the second.
+For example, `[[10], [11, 20, 99]]` in the configuration yields `[[10, 0], [11, 20]]` in the response.
+The endpoint omits `polygon` when it has no vertices and returns nonempty polygons without validating their geometry.
 
 Returns `[]` when no areas are configured.
 

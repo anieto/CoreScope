@@ -268,6 +268,9 @@ type Config struct {
 	// Sites allowed to frame the UI for the Live Map embed (embed_config.go).
 	// OPT-IN: nil or empty sends no framing header.
 	Embed *EmbedConfig `json:"embed,omitempty"`
+	// Tropospheric ducting overlay (ducting_types.go). OPT-IN: nil or
+	// enabled=false makes no Open-Meteo calls and exposes nothing.
+	Ducting *DuctingConfig `json:"ducting,omitempty"`
 
 	// SRTM terrain tiles shared by route LOS and the planner
 	// (terrain_config.go). Read only while one of them is enabled.

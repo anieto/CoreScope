@@ -381,6 +381,7 @@ type ObservationResp struct {
 	ObserverID     interface{} `json:"observer_id"`
 	ObserverName   interface{} `json:"observer_name"`
 	ObserverIATA   interface{} `json:"observer_iata"`
+	Radio          *string     `json:"radio"`
 	SNR            interface{} `json:"snr"`
 	RSSI           interface{} `json:"rssi"`
 	PathJSON       interface{} `json:"path_json"`
@@ -1152,6 +1153,8 @@ type ClientConfigResponse struct {
 	// Present only when embed.allowedParentOrigins has a valid origin: where
 	// the Live Map embed may post its status messages (embed_config.go).
 	Embed *EmbedClientConfig `json:"embed,omitempty"`
+	// Present only when ducting.enabled (ducting_config.go).
+	Ducting *DuctingClientConfig `json:"ducting,omitempty"`
 }
 
 // ClientUserManagement tells the frontend that accounts exist, and whether

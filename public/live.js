@@ -166,7 +166,7 @@
   const _initialSpeed = [0.25, 0.5, 1, 2, 4, 8].includes(_savedSpeed) ? _savedSpeed : 1;
   let rainCanvas = null, rainCtx = null, rainDrops = [], rainRAF = null;
   const propagationBuffer = new Map(); // hash -> {timer, packets[]}
-  let _onResize = null;
+  let _resizeCleanup = null;
   let _navCleanup = null;
   let _timelineRefreshInterval = null;
   let _lcdClockInterval = null;
@@ -363,8 +363,10 @@
   }
 
   function initResizeHandler() {
+    if (_resizeCleanup) _resizeCleanup();
     let resizeTimer = null;
-    _onResize = function() {
+    const orientationTimers = [];
+    function onResize() {
       clearTimeout(resizeTimer);
       resizeTimer = setTimeout(() => {
         // Set live-page height from JS — most reliable across all mobile browsers
@@ -403,17 +405,25 @@
           map.invalidateSize({ animate: false, pan: false });
         }
       }, 50);
-    };
-    // Run immediately to set correct initial height
-    _onResize();
-    window.addEventListener('resize', _onResize);
-    window.addEventListener('orientationchange', () => {
-      // Orientation change is async — viewport dimensions settle late
-      [50, 200, 500, 1000, 2000].forEach(ms => setTimeout(_onResize, ms));
-    });
-    if (window.visualViewport) {
-      window.visualViewport.addEventListener('resize', _onResize);
     }
+    function onOrientationChange() {
+      // Viewport dimensions settle late. Only the latest rotation needs retries.
+      [50, 200, 500, 1000, 2000].forEach((ms, index) => {
+        clearTimeout(orientationTimers[index]);
+        orientationTimers[index] = setTimeout(onResize, ms);
+      });
+    }
+    onResize();
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onOrientationChange);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onResize);
+    _resizeCleanup = function() {
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('orientationchange', onOrientationChange);
+      if (window.visualViewport) window.visualViewport.removeEventListener('resize', onResize);
+      clearTimeout(resizeTimer);
+      orientationTimers.forEach(clearTimeout);
+    };
   }
 
   // === VCR Controls ===
@@ -1489,6 +1499,10 @@
       markerZoomAnimation: true,
       preferCanvas: true
     }).setView(mapCenter, mapZoom);
+    // The tile credit, before the tiles so the control sees them (#2441).
+    // Bottom left: the bottom right is under the replay bar, the legend and
+    // the node detail; that corner already clears the bar and the feed panel.
+    if (typeof window.MC_addAttribution === 'function') window.MC_addAttribution(map, { position: 'bottomleft' });
     if (embedMode && map.attributionControl) map.attributionControl.setPrefix(false);
 
     // MeshTexas: shade outside the home area; toggled from the Map page.
@@ -1649,7 +1663,7 @@
     // after the zoom control.
     _liveAutoTiles = window.MC_attachAutoTiles(map, {
       controlPosition: 'topright',
-      // MeshTexas: keep the picker's list clear of what Live draws over the map's
+      // Keep the picker's list clear of what Live draws over the map's
       // bottom right when it sits below the list: the replay bar, the
       // legend or its toggle, the feed or its show button, a node detail.
       bottomInset: function (list) {
@@ -5003,11 +5017,7 @@
     embedMode = false;
     embedFramed = false;
     if (map) { window.MC_safeRemoveMap(map); map = null; }
-    if (_onResize) {
-      window.removeEventListener('resize', _onResize);
-      window.removeEventListener('orientationchange', _onResize);
-      if (window.visualViewport) window.visualViewport.removeEventListener('resize', _onResize);
-    }
+    if (_resizeCleanup) { _resizeCleanup(); _resizeCleanup = null; }
     if (_vcrHeightCleanup) { try { _vcrHeightCleanup(); } catch (_) {} _vcrHeightCleanup = null; }
     // Restore #app height to CSS default
     const appEl = document.getElementById('app');

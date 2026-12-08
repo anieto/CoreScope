@@ -172,21 +172,29 @@ function context(ref = 'refs/tags/v9.8.7', event = 'workflow_dispatch', inputs =
   return { github: { ref, ref_name: ref.split('/').pop(), sha: 'a'.repeat(40), repository: 'example/corescope', event_name: event }, inputs, steps: {}, needs: {}, vars: {} };
 }
 
-// Honor the real job conditions AND implicit success() for needs. This catches
+// Honor the real job conditions AND implicit success(). This catches
 // release-artifacts accidentally depending on the skipped image or E2E jobs.
-// A job whose `if:` calls cancelled() drops the implicit success(): it runs
-// whatever its needs did, and its own "Require ..." step (the real shell from
-// the workflow, needs results expanded) decides between success and failure.
-// That is what keeps a gate red rather than skipped, which branch protection
-// would count as passing.
+// Implicit success() covers every job upstream, not only the direct needs:
+// v3.19.0's dispatched run skipped release-artifacts although go-test,
+// server-race and changes had all passed, because server-race-shard (needed by
+// server-race) was skipped.
+// A job whose `if:` calls cancelled() drops the implicit success(). A gate job
+// then runs whatever its needs did, and its own "Require ..." step (the real
+// shell from the workflow, needs results expanded) decides between success and
+// failure. That is what keeps a gate red rather than skipped, which branch
+// protection would count as passing. A job whose condition reads the needs
+// results itself needs no such step.
 function route(ctx, failedJob, ingestor = 'true') {
-  for (const name of ['changes', 'go-test', 'race-test', 'server-race-shard', 'server-race', 'e2e-shard', 'e2e-test', 'image-check', 'build-and-publish', 'release-artifacts', 'deploy', 'publish']) {
+  const upstream = {};
+  for (const name of ['changes', 'go-test', 'race-test', 'server-race-shard', 'server-race', 'e2e-shard', 'e2e-test', 'image-check', 'build-and-publish', 'release-artifacts', 'publish']) {
     const job = block(deploy, name, 2);
     assert.ok(job, `missing ${name} job`);
     const needs = value(job, 'needs', 4).replace(/[\[\]\s]/g, '').split(',').filter(Boolean);
+    upstream[name] = [...new Set(needs.flatMap(need => [need, ...upstream[need]]))];
     const condition = value(job, 'if', 4);
-    const gate = /cancelled\(\)/.test(condition);
-    const run = (gate || needs.every(need => ctx.needs[need].result === 'success')) && evaluate(condition, ctx);
+    const statusCheck = /cancelled\(\)/.test(condition);
+    const gate = statusCheck && !/needs\[[^\]]+\]\.result/.test(condition);
+    const run = (statusCheck || upstream[name].every(need => ctx.needs[need].result === 'success')) && evaluate(condition, ctx);
     let result = run ? 'success' : 'skipped';
     if (run && gate) {
       const require = steps(job).find(step => value(step, '- name', 6).startsWith('Require'));
@@ -237,7 +245,6 @@ for (const [name, edge] of [['matching', 'a'.repeat(40)], ['missing', null], ['m
   assert.equal(jobs['go-test'].result, 'success', `${name}: release still requires Go validation`);
   assert.equal(jobs['server-race'].result, 'success', `${name}: the server race gate passes, so release artifacts can require it`);
   for (const job of ['server-race-shard', 'e2e-shard', 'e2e-test', 'image-check', 'build-and-publish']) assert.equal(jobs[job].result, matching ? 'skipped' : 'success', `${name}: ${job}`);
-  assert.equal(jobs.deploy.result, 'skipped');
   assert.equal(jobs.publish.result, 'skipped');
   console.log(`PASS ${name} edge: one artifact dispatch, correct image route`);
 }
@@ -289,6 +296,11 @@ for (const [ref, event] of [['refs/heads/master', 'push'], ['refs/heads/master',
 assert.equal(route(context(), 'go-test')['release-artifacts'].result, 'skipped', 'failed Go validation must block release');
 assert.equal(route(context(), 'server-race-shard')['release-artifacts'].result, 'skipped', 'a failed server race shard must block release');
 assert.ok(value(block(deploy, 'release-artifacts', 2), 'needs', 4).includes('server-race'), 'release artifacts require the server race gate');
+// The staging deploy ran on the owner's self-hosted runner, which stopped
+// picking up jobs in 2026-08 (#2014). The job is gone; nothing in the
+// pipeline may depend on a self-hosted runner again.
+assert.equal(block(deploy, 'deploy', 2), '', 'the staging deploy job is removed');
+assert.ok(!/runs-on:.*self-hosted/.test(deploy), 'no job runs on a self-hosted runner');
 const dispatchInput = block(deploy, 'images_published', 6);
 assert.equal(value(dispatchInput, 'type', 8), 'boolean', 'dispatch flag must retain boolean semantics');
 assert.equal(value(dispatchInput, 'default', 8), 'false', 'manual and fallback dispatches must build images by default');

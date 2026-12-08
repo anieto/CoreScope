@@ -119,7 +119,7 @@
 
   // #1470 followup, node-map light-tiles refactor: the node detail inset map
   // (and every page reusing this helper via window._applyTilesToNodeMap —
-  // node-reach-map.js, rx-coverage.js) resolves tiles through the shared
+  // node-reach-map.js, rx-coverage.js, home.js, analytics.js) resolves tiles through the shared
   // MC_resolveTile() registry resolver, so light mode honours the same
   // provider pick / operator lightDefault as the main map, carries the Carto
   // key even when /api/config/client lands after the map is created, and
@@ -211,7 +211,8 @@
     // Bounded registry (AGENTS.md rule 0): records are dropped (a) when a new
     // map registers and theirs is disconnected, and (b) explicitly via
     // window.__mcNodeTileSyncUnregister(map) from the destroy paths of every
-    // consumer — removeDetailMap (nodes.js), node-reach-map.js, rx-coverage.js.
+    // consumer — removeDetailMap (nodes.js), node-reach-map.js, rx-coverage.js,
+    // removeMiniMap (home.js), removeSubpathMap (analytics.js).
     // Explicit unregister covers maps whose container stays attached after
     // map.remove(), which the isConnected check cannot see.
     function pruneStaleRecords() {
@@ -317,18 +318,18 @@
     history.replaceState(null, '', '#/nodes' + subpath + buildNodesQuery(activeTab, search));
   }
 
+  function effectiveLastHeardIso(n, stats) {
+    // Retain the health timestamp so status helpers use the same observations.
+    n._lastHeard = stats.lastHeard || n.last_seen;
+    const heardMs = window.getEffectiveHeardMs(n);
+    return isNaN(heardMs) ? null : new Date(heardMs).toISOString();
+  }
+
   function renderNodeTimestampHtml(isoString) {
     if (typeof renderTimestampHtml !== 'function') {
       return escapeHtml(typeof timeAgo === 'function' ? timeAgo(isoString) : '—');
     }
     return renderTimestampHtml(isoString);
-  }
-
-  function renderNodeTimestampText(isoString) {
-    if (typeof formatTimestamp !== 'function' || typeof getTimestampMode !== 'function') {
-      return typeof timeAgo === 'function' ? timeAgo(isoString) : '—';
-    }
-    return formatTimestamp(isoString, getTimestampMode());
   }
 
   /* === Shared helper functions for node detail rendering === */
@@ -338,6 +339,13 @@
     return table
       ? `<tr ${attributes}><td${tip}>${label}</td><td>${value}</td></tr>`
       : `<dt${tip}>${label}</dt><dd ${attributes}>${value}</dd>`;
+  }
+
+  function renderNodeTemperature(n, table) {
+    const celsius = n.temperature_c;
+    return Number.isFinite(celsius)
+      ? renderNodeMetric('Last reported temperature', celsius.toLocaleString() + ' °C', table)
+      : '';
   }
 
   function nodeMetricNumber(raw) {
@@ -367,6 +375,19 @@
       value += ` <span style="color:var(--text-muted);font-size:11px;margin-left:4px">(${formatNodeCount(n.relay_count_1h)} relays/hr, ${formatNodeCount(n.relay_count_24h)} relays/24h)</span>`;
     }
     return renderNodeMetric('Last Relayed', value, table, "Last time this node was attributed as a relay hop in a non-advert packet observed by the network. This includes 1-byte hops shared with other repeaters, so it does not decide Active/Stale: 'Last Heard' counts only packets that can be this node alone. The green actively relaying mark requires recent certain relay evidence, including forwarding another node's advert. No mark does not imply idle or offline.");
+  }
+
+  function renderNodePathLength(stats, table) {
+    const paths = stats.pathHops;
+    const median = paths && nodeMetricNumber(paths.median);
+    const p90 = paths && nodeMetricNumber(paths.p90);
+    if (median > 0 && p90 >= median) {
+      return renderNodeMetric('Observed path length (hops)', 'Median ' + median.toLocaleString() + ' · P90 ' + p90.toLocaleString(), table,
+        'Each transmission involving this node contributes its longest observed nonempty path. For an even sample the median averages the two middle lengths. At least 90% of these paths have P90 hops or fewer.');
+    }
+    const avg = nodeMetricNumber(stats.avgHops);
+    return avg > 0 ? renderNodeMetric('Avg Hops', avg.toLocaleString(), table,
+      'Rounded average length of the nonempty transmission paths observed for this node.') : '';
   }
 
   function renderTrafficShare(n, table) {
@@ -960,12 +981,7 @@
       const observers = h.observers || [];
       const relayObserverCount = Number(h.relayObserverCount) || 0;
       const recent = h.recentPackets || [];
-      // Attach health lastHeard for shared helpers. Displayed: the newest of
-      // it, the node's last_heard and last_seen (#2260); either fetch may be
-      // the fresher one.
-      n._lastHeard = stats.lastHeard || n.last_seen;
-      const effMs = window.getEffectiveHeardMs(n);
-      const lastHeard = isNaN(effMs) ? null : new Date(effMs).toISOString();
+      const lastHeard = effectiveLastHeardIso(n, stats);
       const si = getStatusInfo(n);
       const roleColor = si.roleColor;
       const statusLabel = si.statusLabel;
@@ -1031,9 +1047,10 @@
           <tr><td>First Seen</td><td>${renderNodeTimestampHtml(n.first_seen)}</td></tr>
           <tr><td>${renderPacketCountLabel('fullNodePacketCountHelp')}</td><td>${formatNodeCount(stats.totalTransmissions || stats.totalPackets || n.advert_count || 0)}${stats.totalObservations && stats.totalObservations !== (stats.totalTransmissions || stats.totalPackets) ? ' <span class="text-muted" style="font-size:0.85em">(seen ' + formatNodeCount(stats.totalObservations) + '×)</span>' : ''}</td></tr>
           <tr><td>Packets Today</td><td>${formatNodeCount(stats.packetsToday || 0)}</td></tr>
-          ${stats.avgHops ? `<tr><td>Avg Hops</td><td>${stats.avgHops}</td></tr>` : ''}
+          ${renderNodePathLength(stats, true)}
           ${hasLoc ? `<tr><td>Location</td><td>${Number(n.lat).toFixed(5)}, ${Number(n.lon).toFixed(5)}</td></tr>` : ''}
           ${renderHashPrefix(n, true)}
+          ${renderNodeTemperature(n, true)}
           ${rfOn() ? `<tr><td title="LoRa radio settings this node last advertised to the MeshCore map">LoRa</td><td data-testid="node-detail-lora">${RfParams.detailHtml(rfFor(n), _rfParams.presets, Date.now(), rfDev(n))}</td></tr>` : ''}
         </table>
 
@@ -1123,6 +1140,8 @@
       if (hasLoc) {
         try {
           detailMap = L.map('nodeFullMap', { zoomControl: true, attributionControl: false }).setView([n.lat, n.lon], 13);
+          // The tile credit, before the tiles so the control sees them (#2441).
+          if (typeof window.MC_addAttribution === 'function') window.MC_addAttribution(detailMap);
           _applyTilesToNodeMap(detailMap);
           L.marker([n.lat, n.lon]).addTo(detailMap).bindPopup(escapeHtml(n.name || n.public_key.slice(0, 12)));
           resizeDetailMapAfterLayout();
@@ -2047,7 +2066,8 @@
         const name = n.name || n.advert_name;
         if (titleEl) titleEl.textContent = name || (n.public_key ? n.public_key.slice(0, 10) : 'Node');
         var role = (n.role || '').toString();
-        var lastHeard = n.last_heard || n.last_seen;
+        const stats = data?.healthData?.stats || {};
+        const lastHeard = effectiveLastHeardIso(n, stats);
         so.innerHTML =
           '<dl style="margin:0;display:grid;grid-template-columns:auto 1fr;gap:6px 12px;font-size:13px">' +
             '<dt>Name</dt><dd>' + escapeHtml(name || '—') + '</dd>' +
@@ -2058,6 +2078,7 @@
             renderTrafficShare(n) +
             '<dt>Adverts</dt><dd>' + (n.advert_count != null ? formatNodeCount(n.advert_count) : '—') + '</dd>' +
             renderHashPrefix(n) +
+            renderNodeTemperature(n) +
           '</dl>' +
           '<p class="node-quick-actions" style="margin:14px 0 6px"><a class="btn-primary node-detail-btn" href="#/nodes/' + encodeURIComponent(pubkey) + '">Open full detail →</a></p>' +
           renderNodeQuickActions(n);
@@ -2101,11 +2122,7 @@
     const hasLoc = n.lat != null && n.lon != null;
     const nodeUrl = location.origin + '/#/nodes/' + encodeURIComponent(n.public_key);
 
-    // Status calculation via shared helper. Displayed: the newest of the
-    // health lastHeard, the node's last_heard and last_seen (#2260).
-    n._lastHeard = stats.lastHeard || n.last_seen;
-    const effMs = window.getEffectiveHeardMs(n);
-    const lastHeard = isNaN(effMs) ? null : new Date(effMs).toISOString();
+    const lastHeard = effectiveLastHeardIso(n, stats);
     const si = getStatusInfo(n);
     const roleColor = si.roleColor;
     const totalPackets = stats.totalTransmissions || stats.totalPackets || n.advert_count || 0;
@@ -2145,9 +2162,10 @@
             <dt>First Seen</dt><dd>${renderNodeTimestampHtml(n.first_seen)}</dd>
             <dt>${renderPacketCountLabel('nodePacketCountHelp')}</dt><dd>${formatNodeCount(totalPackets)}</dd>
             <dt>Packets Today</dt><dd>${formatNodeCount(stats.packetsToday || 0)}</dd>
-            ${stats.avgHops ? `<dt>Avg Hops</dt><dd>${stats.avgHops}</dd>` : ''}
+            ${renderNodePathLength(stats)}
             ${hasLoc ? `<dt>Location</dt><dd>${Number(n.lat).toFixed(5)}, ${Number(n.lon).toFixed(5)}</dd>` : ''}
             ${renderHashPrefix(n)}
+            ${renderNodeTemperature(n)}
             ${rfOn() ? `<dt title="LoRa radio settings this node last advertised to the MeshCore map">LoRa</dt><dd data-testid="node-detail-lora">${RfParams.detailHtml(rfFor(n), _rfParams.presets, Date.now(), rfDev(n))}</dd>` : ''}
           </dl>
         </div>
@@ -2219,6 +2237,9 @@
     if (hasLoc) {
       try {
         detailMap = L.map('nodeMap', { zoomControl: false, attributionControl: false }).setView([n.lat, n.lon], 13);
+        // Compact: the side pane's map is small (#2441). Bottom left: the
+        // QR overlay sits in the bottom right.
+        if (typeof window.MC_addAttribution === 'function') window.MC_addAttribution(detailMap, { compact: true, position: 'bottomleft' });
         _applyTilesToNodeMap(detailMap);
         L.marker([n.lat, n.lon]).addTo(detailMap).bindPopup(escapeHtml(n.name || n.public_key.slice(0, 12)));
         resizeDetailMapAfterLayout();
@@ -2369,7 +2390,6 @@
   };
   window._nodesSyncClaimedToFavorites = syncClaimedToFavorites;
   window._nodesRenderNodeTimestampHtml = renderNodeTimestampHtml;
-  window._nodesRenderNodeTimestampText = renderNodeTimestampText;
   window._nodesGetStatusInfo = getStatusInfo;
   window._nodesGetStatusTooltip = getStatusTooltip;
 
