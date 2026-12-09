@@ -18,6 +18,9 @@ const ART = {
   light: BASE + "logo-inline-star-large-light.webp",
   dark: BASE + "logo-inline-star-large-dark.webp",
 };
+// Soft blue halo around the Texas shape only (made from the artwork's emblem
+// pixels, drawn underneath it), so the dark navy state reads on dark navbars.
+const GLOW = BASE + "logo-inline-star-large-glow.webp";
 // The three mesh chains the packet travels, and where they sit on the
 // Inline Lone Star · Larger emblem artwork (same values as the approved
 // gallery at meshtexas.org/previews/logo-review.html).
@@ -46,6 +49,7 @@ function buildLogo(className, withMotion) {
     "aria-hidden": "true",
     focusable: "false",
   });
+  const glow = svgEl("image", { class: "mt-logo-glow", width: 1920, height: 450 }, svg);
   const image = svgEl("image", { width: 1920, height: 450 }, svg);
   let motion = null;
   if (withMotion) {
@@ -57,7 +61,7 @@ function buildLogo(className, withMotion) {
     svgEl("rect", { x: -9, y: -9, width: 18, height: 18, rx: 5 }, packet);
     motion = { route, trail, packet };
   }
-  return { svg, image, motion };
+  return { svg, image, glow, motion };
 }
 
 // Relative luminance of a CSS colour, or null when it can't be read.
@@ -94,6 +98,15 @@ function toneBehind(el, cssVar) {
 function setArt(image, tone) {
   const href = ART[tone];
   if (image.getAttribute("href") !== href) image.setAttribute("href", href);
+  const glow = image.previousElementSibling;
+  if (glow && glow.classList.contains("mt-logo-glow")) {
+    if (tone === "dark") {
+      if (glow.getAttribute("href") !== GLOW) glow.setAttribute("href", GLOW);
+      glow.style.display = "";
+    } else {
+      glow.style.display = "none";
+    }
+  }
 }
 
 // ── Navbar ──
@@ -124,7 +137,7 @@ function brandHero() {
     ours = buildLogo("mt-home-hero-logo", false).svg;
     hero.insertBefore(ours, upstream);
   }
-  setArt(ours.querySelector("image"), toneBehind(hero, "--content-bg"));
+  setArt(ours.querySelector("image:not(.mt-logo-glow)"), toneBehind(hero, "--content-bg"));
 }
 
 // ── Tone, theme and motion ──
