@@ -1,0 +1,36 @@
+/* MeshTexas instance branding (brand.js). Upstream's default logos stay in
+   the DOM for upstream code to target, but are never shown. */
+.top-nav .nav-brand .brand-logo,
+.top-nav .nav-brand .brand-mark-only,
+.home-hero .home-hero-logo {
+  display: none !important;
+}
+
+/* Same 36px height as upstream's navbar logo. */
+.top-nav .mt-brand-logo {
+  display: block;
+  height: 36px;
+  width: auto;
+  aspect-ratio: 1724 / 386;
+  max-width: 200px;
+}
+.mt-motion-packet { display: none; }
+.mt-motion-trail { fill: none; }
+
+.top-nav .mt-brand-mark { display: none; }
+.top-nav .mt-brand-mark img { display: block; width: 32px; height: 32px; }
+
+/* Upstream swaps to its mark-only logo at the same width. */
+@media (max-width: 400px) {
+  .top-nav .mt-brand-logo { display: none; }
+  .top-nav .mt-brand-mark { display: block; }
+}
+
+/* Home hero: same box as upstream's hero logo. */
+.home-hero .mt-home-hero-logo {
+  display: block;
+  width: min(720px, 100%);
+  height: auto;
+  aspect-ratio: 1724 / 386;
+  margin: 0 auto;
+}
