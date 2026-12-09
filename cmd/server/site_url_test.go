@@ -165,6 +165,7 @@ func TestResolveConfiguredSiteURL(t *testing.T) {
 
 // The fragment of a shared deep link never reaches the server, so og:url can
 // only name the site root: it appears only when the operator configured a URL.
+// MeshTexas: the real index.html advertises the instance's versioned social card.
 func TestOGURLOnlyWhenConfigured(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "public", "index.html"))
 	if err != nil {
@@ -185,9 +186,9 @@ func TestOGURLOnlyWhenConfigured(t *testing.T) {
 					t.Errorf("%s, CORESCOPE_URL=%q, %s: og:url sent without a configured URL", eol, env, path)
 				}
 				for _, keep := range []string{
-					`<meta property="og:image" content="http://example.com/og-image.png">`,
+					`<meta property="og:image" content="http://example.com/meshtexas/social-card-20261209.png">`,
 					`<meta property="og:type" content="website">`,
-					`<meta name="twitter:image" content="http://example.com/og-image.png">`,
+					`<meta name="twitter:image" content="http://example.com/meshtexas/social-card-20261209.png">`,
 				} {
 					if !strings.Contains(body, keep) {
 						t.Errorf("%s, CORESCOPE_URL=%q, %s: missing %s", eol, env, path, keep)
@@ -212,8 +213,8 @@ func TestIndexHTMLUsesSiteURLPlaceholder(t *testing.T) {
 	html := string(raw)
 	for _, tag := range []string{
 		`<meta property="og:url" content="__CORESCOPE_URL__/">`,
-		`<meta property="og:image" content="__CORESCOPE_URL__/og-image.png">`,
-		`<meta name="twitter:image" content="__CORESCOPE_URL__/og-image.png">`,
+		`<meta property="og:image" content="__CORESCOPE_URL__/meshtexas/social-card-20261209.png">`,
+		`<meta name="twitter:image" content="__CORESCOPE_URL__/meshtexas/social-card-20261209.png">`,
 	} {
 		if !strings.Contains(html, tag) {
 			t.Errorf("index.html is missing %s", tag)

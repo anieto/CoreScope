@@ -47,10 +47,11 @@ test('og:url is the instance placeholder, not a hardcoded host', () => {
 test('og:image and twitter:image are on the instance, not a hardcoded host', () => {
   for (const re of [/<meta[^>]*property=["']og:image["'][^>]*>/i, /<meta[^>]*name=["']twitter:image["'][^>]*>/i]) {
     const m = html.match(re);
-    assert.ok(m && /content="__CORESCOPE_URL__\/og-image\.png"/.test(m[0]), `found: ${m && m[0]}`);
+    assert.ok(m && /content="__CORESCOPE_URL__\/meshtexas\/social-card-20261209\.png"/.test(m[0]), `found: ${m && m[0]}`);
   }
   assert.ok(!/raw\.githubusercontent\.com/i.test(html), 'index.html still links raw.githubusercontent.com');
-  assert.ok(fs.existsSync(path.resolve(REPO_ROOT, 'public', 'og-image.png')), 'public/og-image.png missing');
+  // MeshTexas: the advertised card is the instance's versioned one.
+  assert.ok(fs.existsSync(path.resolve(REPO_ROOT, 'public', 'meshtexas', 'social-card-20261209.png')), 'public/meshtexas/social-card-20261209.png missing');
 });
 
 test('every absolute URL in a meta tag goes through the placeholder', () => {
