@@ -280,8 +280,7 @@ watched node changes state. Admins can also watch the instance.
   (heard is the latest of its last advert and the newest packet that can only be this
   node: its own packets, and relay hops whose prefix no other repeater shares. A 1-byte
   hop shared with other repeaters is not counted, so a silent repeater is not kept
-  online by a namesake prefix; the node page shows such a repeater as *Uncertain*, and
-  its offline mail says that only its shared prefix was still seen). A watched node also reports a
+  online by a namesake prefix). A watched node also reports a
   battery below `batteryThresholds.lowMv`, and recovers at `lowMv + 100` mV. Admins can
   add a new foreign node (once per node) and an observer going offline
   (`observerStaleMinutes`) or back (`observerOnlineMinutes`).
@@ -415,9 +414,11 @@ CoreScope checks every key with Pushover before saving it.
   for several changes, to the notification settings. CoreScope sends Pushover the
   instance's host name as the title and the same lines a mail would contain: node
   names, what changed and when.
-- `title` sets that title instead, for example `"title": "MeshTexas"`. An empty string
+- `title` sets that title instead, for example `"title": "Example Mesh"`. An empty string
   (`"title": ""`) sends no title, so Pushover shows the application's name from
-  pushover.net. Leave it out to keep the host name.
+  pushover.net; a title of only spaces counts as empty. Leave it out to keep the host
+  name. The title must be one line of at most 250 characters: a longer one, or one with
+  a line break, stops the server at startup with an error naming the setting.
 - Messages wait in `users.db` and are sent within seconds. A message Pushover can't take
   is retried with backoff for up to an hour, then dropped. If Pushover rejects a user's
   key, CoreScope turns Pushover off for that user; saving the key again turns it back on.
@@ -654,7 +655,8 @@ coverage counts as the owner's (*My coverage* on the coverage page). Links are p
 With user management on, a repeater's node page has a *Repeater info* section: antenna height,
 antenna gain, status (active, maintenance, decommissioned), power (mains, battery, solar) and
 free notes (500 characters). There is no separate switch: it is on whenever `userManagement` is
-enabled.
+enabled. The Planner uses the antenna height (above ground) and the status: a repeater is planned
+at its registered height instead of the assumed one, and a decommissioned repeater is left out.
 
 - **Who may edit:** a repeater nobody claimed can be edited by any logged-in active user. Once
   it has claimers, only its active claimers can. Admins can always edit. An unchanged save
