@@ -161,7 +161,7 @@ test('CORESCOPE_URL makes og:url, og:image and twitter:image absolute on it', ()
   assert.strictEqual(r.status, 0, r.stderr);
   const html = fs.readFileSync(path.join(r.out, 'index.html'), 'utf8');
   assert.ok(html.includes('<meta property="og:url" content="https://example.org/corescope/">'), 'og:url');
-  assert.ok(html.includes('<meta property="og:image" content="https://example.org/corescope/meshtexas/social-card-inline-20261216.png">'), 'og:image');
+  assert.ok(html.includes('<meta property="og:image" content="https://example.org/corescope/meshtexas/meshtexas-analyzer-social-square-v1.png">'), 'og:image');
   assert.ok(html.includes('<meta name="twitter:image" content="https://example.org/corescope/meshtexas/social-card-inline-20261216.png">'), 'twitter:image');
   assert.ok(!html.includes(OG_FALLBACK), 'no GitHub fallback');
 });
@@ -171,7 +171,7 @@ test('every trailing slash of CORESCOPE_URL is dropped, as the server does', () 
     const r = run(Object.assign({}, OK, { CORESCOPE_URL: given }));
     assert.strictEqual(r.status, 0, r.stderr);
     const html = fs.readFileSync(path.join(r.out, 'index.html'), 'utf8');
-    assert.ok(html.includes('<meta property="og:image" content="' + want + '/meshtexas/social-card-inline-20261216.png">'), given);
+    assert.ok(html.includes('<meta property="og:image" content="' + want + '/meshtexas/meshtexas-analyzer-social-square-v1.png">'), given);
   }
 });
 
@@ -184,7 +184,7 @@ test('without CORESCOPE_URL, og:url is left out and the image is the GitHub copy
   const html = fs.readFileSync(path.join(r.out, 'index.html'), 'utf8');
   assert.ok(!/property="og:url"/.test(html), 'og:url left in');
   assert.ok(!html.includes('__CORESCOPE_URL__'), 'placeholder left in');
-  assert.ok(html.includes('<meta property="og:image" content="' + OG_FALLBACK + '/meshtexas/social-card-inline-20261216.png">'), 'og:image');
+  assert.ok(html.includes('<meta property="og:image" content="' + OG_FALLBACK + '/meshtexas/meshtexas-analyzer-social-square-v1.png">'), 'og:image');
   assert.ok(html.includes('<meta name="twitter:image" content="' + OG_FALLBACK + '/meshtexas/social-card-inline-20261216.png">'), 'twitter:image');
 });
 
