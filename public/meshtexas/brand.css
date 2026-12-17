@@ -20,10 +20,15 @@
 .top-nav .mt-brand-mark { display: none; }
 .top-nav .mt-brand-mark img { display: block; width: 32px; height: 32px; }
 
-/* Upstream swaps to its mark-only logo at the same width. */
+/* Upstream swaps to a mark-only logo at <=400px because its wordmark clips.
+   Ours fits at every phone width (measured 320-430px, Packets page with its
+   pause + Filters buttons included), so the full logo stays; it steps down
+   to 30px below 360px so those buttons keep one line. */
 @media (max-width: 400px) {
-  .top-nav .mt-brand-logo { display: none; }
-  .top-nav .mt-brand-mark { display: block; }
+  #navPageActions .nav-btn { white-space: nowrap; }
+}
+@media (max-width: 359px) {
+  .top-nav .mt-brand-logo { height: 30px; }
 }
 
 /* Home hero: same box as upstream's hero logo. */

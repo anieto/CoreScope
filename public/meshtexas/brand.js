@@ -9,7 +9,7 @@
 // the navbar's actual background colour, with the approved packet animation
 // (packet-motion.mjs, unchanged from meshtexas.org). The animation stops for
 // prefers-reduced-motion, hidden tabs and when the header logo is not shown
-// (narrow screens, the Live Map embed).
+// (the Live Map embed).
 import { createPacketRenderer } from "./packet-motion.mjs";
 
 const BASE = new URL(".", import.meta.url).href;
