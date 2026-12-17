@@ -47,11 +47,33 @@ test('og:url is the instance placeholder, not a hardcoded host', () => {
 test('og:image and twitter:image are on the instance, not a hardcoded host', () => {
   for (const re of [/<meta[^>]*property=["']og:image["'][^>]*>/i, /<meta[^>]*name=["']twitter:image["'][^>]*>/i]) {
     const m = html.match(re);
-    assert.ok(m && /content="__CORESCOPE_URL__\/meshtexas\/social-card-20261209\.png"/.test(m[0]), `found: ${m && m[0]}`);
+    assert.ok(m && /content="__CORESCOPE_URL__\/meshtexas\/social-card-inline-20261216\.png"/.test(m[0]), `found: ${m && m[0]}`);
   }
   assert.ok(!/raw\.githubusercontent\.com/i.test(html), 'index.html still links raw.githubusercontent.com');
   // MeshTexas: the advertised card is the instance's versioned one.
-  assert.ok(fs.existsSync(path.resolve(REPO_ROOT, 'public', 'meshtexas', 'social-card-20261209.png')), 'public/meshtexas/social-card-20261209.png missing');
+  assert.ok(fs.existsSync(path.resolve(REPO_ROOT, 'public', 'meshtexas', 'social-card-inline-20261216.png')), 'public/meshtexas/social-card-inline-20261216.png missing');
+});
+
+test('MeshTexas: wide card first, then the square card, each with its own properties', () => {
+  // Tag order matters: an og:image's type/width/height/alt follow it, and
+  // most previews use the first og:image.
+  const tags = (html.match(/<meta[^>]*property=["']og:image(?::[a-z]+)?["'][^>]*>/gi) || [])
+    .map((t) => [t.match(/property="([^"]+)"/)[1], t.match(/content="([^"]*)"/)[1]]);
+  const want = [
+    ['og:image', '__CORESCOPE_URL__/meshtexas/social-card-inline-20261216.png'],
+    ['og:image:type', 'image/png'], ['og:image:width', '1200'], ['og:image:height', '630'],
+    ['og:image', '__CORESCOPE_URL__/meshtexas/meshtexas-analyzer-social-square-v1.png'],
+    ['og:image:type', 'image/png'], ['og:image:width', '1200'], ['og:image:height', '1200'],
+  ];
+  const alts = tags.filter(([k]) => k === 'og:image:alt');
+  assert.deepStrictEqual(tags.filter(([k]) => k !== 'og:image:alt'), want);
+  assert.strictEqual(tags[4][0], 'og:image:alt');
+  assert.strictEqual(tags[9][0], 'og:image:alt');
+  assert.ok(alts.length === 2 && alts.every(([, v]) => v.length > 20), 'each og:image needs a descriptive alt');
+  assert.ok(fs.existsSync(path.resolve(REPO_ROOT, 'public', 'meshtexas', 'meshtexas-analyzer-social-square-v1.png')), 'square card missing');
+  assert.ok(/<meta name="twitter:card" content="summary_large_image">/.test(html), 'twitter:card');
+  const alt = html.match(/<meta name="twitter:image:alt" content="([^"]*)">/);
+  assert.ok(alt && alt[1].length > 20, 'twitter:image:alt must be descriptive');
 });
 
 test('every absolute URL in a meta tag goes through the placeholder', () => {
